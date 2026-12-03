@@ -1,150 +1,112 @@
-# Sablewren Motion Studio
+<p align="center">
+  <img src="docs/media/logo.png" width="120" alt="Sablewren raven logo" />
+</p>
 
-Local-first monocular motion capture for game animation: ordinary video (and later a
-webcam take) → body landmarks → canonical skeleton → retarget onto a rigged humanoid →
-FBX for Unity Humanoid.
+<h1 align="center">Sablewren Animation Studio</h1>
 
-> **Status: v1.0.** Video in, trimmed Unity-ready FBX clips out. Nothing here claims
-> production-quality animation.
-> Monocular capture has depth, twist, occlusion and root-drift ambiguity; root travel is
-> labelled *approximate* everywhere it appears.
+<p align="center">
+  <b>Turn an ordinary video into game-ready animation clips.</b><br/>
+  Local motion capture for Windows: film a take, solve it, cut clips, drop the FBX into Unity.
+</p>
+
+<p align="center">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0-E0A44A" />
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows-202227" />
+  <img alt="Blender" src="https://img.shields.io/badge/Blender-5.x-202227" />
+  <img alt="Unity" src="https://img.shields.io/badge/Unity-6.3_Humanoid-202227" />
+  <img alt="runs locally" src="https://img.shields.io/badge/runs-100%25_local-57AB5A" />
+</p>
 
 <p align="center">
   <img src="docs/media/single_actor.gif" width="32%" alt="Solved skeleton from a single-person clip" />
   <img src="docs/media/sword_prop.gif" width="32%" alt="Sword swing with the prop solved from the hands" />
   <img src="docs/media/two_actors.gif" width="32%" alt="Two people tracked in one video" />
 </p>
-<p align="center"><sub>Solved skeletons only (no video frames, no characters). Joint colour = solver status:
-white observed, amber inferred, orange held, red missing. Magenta = prop solved from the hands.</sub></p>
+<p align="center"><sub>Solved skeletons from real phone footage. One actor · a sword solved from the hands · two people in one shot.<br/>
+Joint colour shows how sure the solver is: white seen, amber inferred, orange held, red missing.</sub></p>
 
-## What it does
+---
 
-- **One or two actors per video.** People are tracked with stable identities (numbered
-  left to right) and solved into one shared world, ready for paired animations.
-- **Props from the hands.** A sword or stick held in one or both hands is exported as its
-  own animated object that stays in the rig's grip.
-- **Your own characters.** Retarget onto the bundled mannequin or any Mixamo-style FBX
-  (for example a Meshy character rigged in Mixamo); one rig per actor.
-- **Cut clips from one take.** Mark In/Out on the timeline, name the clip, and export
-  each clip as its own FBX per actor and prop. Projects save the whole session.
-- **Preview before Unity.** The desktop app plays the solved skeletons and the
-  Blender-baked characters (CPU-skinned `preview.glb`) side by side with the source video.
+## Why Sablewren
 
-## Workflow
+No suits, no markers, no cloud. Point a camera at yourself, act out the move, and get
+animation that plays on your own characters. Everything runs on your machine.
 
-```mermaid
-flowchart LR
-    V[/"video.mp4"/] --> D["decode<br/>(PTS kept)"]
-    D --> P["MediaPipe Pose<br/>up to 2 people"]
-    P --> I["identity tracking<br/>a0 · a1"]
-    I --> R[("raw_landmarks.json<br/>immutable")]
-    R --> S["canonical solve<br/>fixed bone lengths"]
-    S --> F["filter"]
-    F --> M[("motion.json per actor<br/>+ props[]")]
-    M --> SC[("scene.json")]
-    SC --> B["Blender 5.x headless<br/>retarget + bake"]
-    RIG[/"rig FBX per actor<br/>mannequin or custom"/] --> B
-    B --> X["animation.fbx · character.fbx<br/>prop.fbx · preview.glb"]
-    X --> U["Unity 6.3 Humanoid"]
-    X --> APP["desktop preview"]
-```
+| | |
+|---|---|
+| 🎥 **Any video** | A phone clip is enough. Trim the part you want right on the timeline. |
+| 👥 **One or two people** | Each person keeps their identity through the take, and both share one world, so paired moves (grabs, throws, finishers) stay lined up. |
+| 🗡️ **Props from the hands** | A sword or staff is solved from the grip and exported as its own animated object that stays in the hand. |
+| 🧍 **Your characters** | Any Mixamo-style rig, one per actor (Mixamo's free Y Bot works as a mannequin). Characters keep their own proportions. |
+| ✂️ **Clips from one take** | Record once, then cut a slash, a guard and a dodge out of the same take. Each clip exports as its own FBX. |
+| 💾 **Projects** | Save the whole session and pick it up later, results and clips included. |
 
-### In the desktop app
-
-```mermaid
-flowchart TD
-    P["Open or create a project<br/>(*.sablewren, reopens on start)"] --> A["Choose a video<br/>trim with In / Out on the timeline"]
-    A --> B["People (1 or 2)<br/>a rig per actor"]
-    B --> C{"Object in hands?"}
-    C -- yes --> D["Grip + length"]
-    C -- no --> E["Solve and bake"]
-    D --> E
-    E --> G["Preview: skeleton · model · both<br/>synced with the source video"]
-    G --> K["Cut clips: In / Out → Add clip"]
-    K --> H["Export clips<br/>one FBX per actor and prop"]
-    H --> U["Drop into Unity"]
-```
-
-Keys: <kbd>Space</kbd> play, <kbd>←</kbd>/<kbd>→</kbd> step, <kbd>I</kbd>/<kbd>O</kbd> set
-In/Out, <kbd>X</kbd> clear the range, <kbd>M</kbd> skeleton/model view,
-<kbd>Ctrl</kbd>+<kbd>S</kbd> save project.
-
-### Two actors and a prop, one world
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Video
-        L["person on the left"] --- Rt["person on the right"]
-    end
-    L --> A0["a0 motion.json<br/>+ prop0 (from a0's hands)"]
-    Rt --> A1["a1 motion.json"]
-    A0 & A1 --> W["shared world:<br/>offsets kept in root travel,<br/>one travel scale (a0's)"]
-    W --> G["preview.glb · one clip,<br/>both skins + prop"]
+    V[/"🎥 video"/] --> T["Track people<br/>MediaPipe Pose"]
+    T --> S["Solve a clean skeleton<br/>fixed bone lengths, floor contact"]
+    S --> B["Bake onto your rig<br/>Blender, headless"]
+    B --> P["Preview<br/>skeleton · character · video"]
+    P --> C["Cut clips<br/>In / Out"]
+    C --> F[/"🎮 FBX per clip<br/>Unity Humanoid"/]
 ```
 
-## Repository layout
+## The workflow
 
-```
-contracts/        motion, raw-landmark, job, scene and worker-protocol contracts + fixtures
-python/           decode, tracking, identity, solve, props, filter, worker CLI, tests
-blender/          rig profile, retarget/bake, scene mode, FBX/BVH/GLB export (GPL-3.0)
-apps/desktop/     WPF app (.NET 10): run jobs, 3D preview, timeline, run history
-validation/unity/ Unity Humanoid import and playback check
-scripts/          fixture and README GIF generators
-docs/             conventions, ADRs, acceptance, milestone specs, audit
-test_assets/      local-only media; only MANIFEST.md is tracked
-```
+1. **Open a project** and choose a video. Set In / Out on the timeline to keep only the
+   part you need.
+2. **Pick people and rigs.** One or two actors, each with their own character. Tick
+   *Object in hands* if someone holds a sword or stick.
+3. **Solve and bake.** Progress streams in; cancel at any time.
+4. **Preview.** Watch the skeleton, the character or both, in sync with the source video.
+5. **Cut clips.** Mark In / Out, name the clip, add it. Repeat for every move in the take.
+6. **Export clips** and drop the FBX files into Unity.
 
-Units, axes and quaternion rules: [docs/conventions.md](docs/conventions.md).
-How the repo is worked on: [AGENTS.md](AGENTS.md).
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> | Play / pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Step one frame |
+| <kbd>I</kbd> <kbd>O</kbd> <kbd>X</kbd> | Set In, set Out, clear the range |
+| <kbd>M</kbd> | Skeleton / character / both |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save project |
 
-## Quick start (Windows)
+## Get started
 
-Prerequisites: [uv](https://docs.astral.sh/uv/), Blender 5.x, Unity 6.3 LTS (for validation).
+You need Windows, [uv](https://docs.astral.sh/uv/), [.NET 10](https://dotnet.microsoft.com/)
+and [Blender 5.x](https://www.blender.org/).
 
 ```powershell
-cd python
+git clone https://github.com/Ballaii/sablewren-motion-studio.git
+cd sablewren-motion-studio\python
 uv sync
-uv run pytest
-```
-
-Blender adapter known-answer test (uses a Mixamo-style rig you supply):
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python blender/tests/test_bake_known_answer.py -- test_assets/models/mannequin.fbx
-```
-
-Scene mode (two actors + a prop; any two Mixamo-style rigs):
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python blender/tests/test_scene_known_answer.py -- test_assets/models/mannequin.fbx test_assets/models/rook/Rook_Rigged.fbx
-```
-
-Regenerate the README GIFs from your own runs:
-
-```powershell
-uv run --no-project --with pillow --with numpy python scripts/render_skeleton_gif.py <run>/a0/motion.json <run>/a1/motion.json --out docs/media/two_actors.gif --start 2 --end 8
-```
-
-Desktop app, from source:
-
-```powershell
-dotnet run --project apps/desktop/src/Sablewren.Desktop
-```
-
-Install it for your user with a desktop shortcut (the worker keeps running from this
-checkout):
-
-```powershell
+uv run python scripts/download_model.py
+cd ..
 powershell -ExecutionPolicy Bypass -File packaging\windows\publish.ps1
 ```
 
-Full run instructions live in [python/README.md](python/README.md) and [blender/README.md](blender/README.md).
+That installs the app for your user and puts a **Sablewren Animation Studio** shortcut
+on your desktop. For a character, download Y Bot from [Mixamo](https://www.mixamo.com/) as
+FBX in T-pose, or rig your own model there.
 
-## Licensing
+## Good to know
 
-- Everything outside `blender/` is MIT ([LICENSE](LICENSE)).
-- `blender/` contains `bpy` scripts and is GPL-3.0-or-later ([blender/LICENSE](blender/LICENSE)),
-  as Blender requires for scripts that use its API. The worker calls it as a separate process.
-- Third-party models and media are not redistributed. MediaPipe model files are downloaded
-  at setup; check each model's license before commercial use. See [docs/licensing.md](docs/licensing.md).
+Sablewren works from a single camera, so some things are estimates. Depth toward the
+camera, axial twist (for example how far a forearm rolls) and movement across the
+room are inferred. They are marked as approximate in the app instead of being shown as
+exact. Clear footage of the whole body, in steady light, gives the best results.
+
+## For developers
+
+How the pieces fit together, the data contracts and the coordinate conventions are in
+[docs/](docs/): start with [docs/v1.md](docs/v1.md) and
+[docs/conventions.md](docs/conventions.md). How the project is worked on:
+[AGENTS.md](AGENTS.md).
+
+## License
+
+MIT, except `blender/`, which is GPL-3.0-or-later as Blender requires for scripts that
+use its API (it runs as a separate process). Third-party models and media are not
+included. MediaPipe models are downloaded at setup; check their licences before
+commercial use. Details: [docs/licensing.md](docs/licensing.md).
