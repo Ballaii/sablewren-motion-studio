@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ballaii/sablewren-motion-studio/contracts/raw_landmarks.schema.json",
+  "title": "Sablewren raw landmarks",
+  "description": "Immutable tracker output, kept exactly as the tracker reported it (tracker-native coordinates, no axis conversion). Frames with no detection keep an entry with detected=false.",
+  "type": "object",
+  "required": ["schema_version", "source", "tracker", "landmark_names", "frames"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^raw_landmarks/1\\.[0-9]+$" },
+    "source": {
+      "type": "object",
+      "required": ["path", "sha256", "width", "height", "time_base"],
+      "properties": {
+        "path": { "type": "string" },
+        "sha256": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "time_base": { "type": "string", "pattern": "^[0-9]+/[0-9]+$" },
+        "nominal_fps": { "type": ["number", "null"] }
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "required": ["name", "version", "model_sha256", "coordinate_notes"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "model_sha256": { "type": "string" },
+        "coordinate_notes": { "type": "string", "description": "e.g. MediaPipe: image coords normalized [0,1] x right y down; world coords meters, origin at hip midpoint, y down." },
+        "config": { "type": "object" }
+      }
+    },
+    "landmark_names": { "type": "array", "items": { "type": "string" } },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["frame_index", "pts", "time_s", "detected"],
+        "properties": {
+          "frame_index": { "type": "integer", "minimum": 0 },
+          "pts": { "type": "integer" },
+          "time_s": { "type": "number" },
+          "detected": { "type": "boolean" },
+          "image_xyz": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 } },
+          "world_xyz_m": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 } },
+          "visibility": { "type": "array", "items": { "type": "number" } },
+          "presence": { "type": "array", "items": { "type": "number" } }
+        }
+      }
+    },
+    "dropped_frames": { "type": "array", "items": { "type": "object", "properties": { "frame_index": { "type": "integer" }, "reason": { "type": "string" } } } }
+  }
+}

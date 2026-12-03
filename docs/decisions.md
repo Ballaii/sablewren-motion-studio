@@ -1,0 +1,18 @@
+# Decision log
+
+Earlier entries come from the planning notes ([note 05](notes/05%20-%20Development%20Workflow%20and%20Risks.md)).
+
+| Date | Decision | Why |
+|------|----------|-----|
+| 2026-12-02 | Video import and live webcam recording are core modes. | Notes |
+| 2026-12-02 | Preview supports plain rig and imported model; neutral mannequin is the default. | Notes |
+| 2026-12-02 | First test uses short owner footage and a rigged mannequin. | Notes |
+| 2026-12-03 | Public repo; MIT root, GPL-3.0 `blender/`. | Blender requires GPL-compatible `bpy` scripts; core stays permissive. |
+| 2026-12-03 | Milestone 1 = 5-second proof: CLI only, no WPF. | De-risk the motion contract and the FBX→Unity round trip first. |
+| 2026-12-03 | Pin Blender 5.x (5.2 LTS) and Unity 6.3 LTS; Blender is an external prerequisite. | Matches installed toolchain; avoids redistributing Blender. |
+| 2026-12-03 | Approximate root travel from the start; always labelled approximate. | Owner choice; MediaPipe world landmarks are hip-relative. |
+| 2026-12-03 | Constrained rig profile: Mixamo-style T-pose humanoid. | Predictable retarget; arbitrary rigs later with manual mapping. |
+| 2026-12-03 | Canonical frame = glTF style (+Y up, +Z forward, +X subject-left), identity rest rotations, T-pose. | Lets the Blender bake compute each bone's pose locally (see `blender/sablewren_blender/retarget.py`). |
+| 2026-12-03 | CPU inference baseline; GPU optional. | Runs anywhere; benchmark on owner's NVIDIA machine later. |
+| 2026-12-03 | Python 3.12 for the worker, managed by uv. | MediaPipe wheel availability; system Python is 3.14. |
+| 2026-12-03 | Test media is local-only; CI uses synthetic fixtures. | Mixamo and owner footage are not redistributable. |

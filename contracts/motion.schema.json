@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ballaii/sablewren-motion-studio/contracts/motion.schema.json",
+  "title": "Sablewren motion clip",
+  "description": "Processed canonical motion. Semantics are defined in docs/conventions.md. Major version changes are breaking; readers reject unknown majors and accept higher minors.",
+  "type": "object",
+  "required": ["schema_version", "clip_id", "producer", "skeleton", "timing", "root_motion", "samples", "provenance"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^motion/1\\.[0-9]+$" },
+    "clip_id": { "type": "string", "minLength": 1 },
+    "producer": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "skeleton": {
+      "type": "object",
+      "required": ["skeleton_id", "skeleton_hash", "joints"],
+      "additionalProperties": false,
+      "properties": {
+        "skeleton_id": { "type": "string" },
+        "skeleton_hash": { "type": "string", "description": "sha256 of the canonical JSON of the joints array (sorted keys, no whitespace)." },
+        "joints": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "parent_index", "rest_translation_m", "rest_rotation_xyzw"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "parent_index": { "type": "integer", "minimum": -1, "description": "-1 for the root; otherwise an index lower than this joint's index." },
+              "rest_translation_m": { "$ref": "#/$defs/vec3" },
+              "rest_rotation_xyzw": { "$ref": "#/$defs/quat" }
+            }
+          }
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "required": ["source_time_base", "trim_start_s", "trim_end_s", "duration_s"],
+      "additionalProperties": false,
+      "properties": {
+        "source_time_base": { "type": "string", "pattern": "^[0-9]+/[0-9]+$" },
+        "nominal_fps": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "trim_start_s": { "type": "number", "minimum": 0 },
+        "trim_end_s": { "type": "number", "minimum": 0 },
+        "duration_s": { "type": "number", "minimum": 0 }
+      }
+    },
+    "root_motion": {
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["approximate", "in_place"] },
+        "floor_height_m": { "type": ["number", "null"] },
+        "estimator": { "type": ["string", "null"] }
+      }
+    },
+    "samples": {
+      "type": "object",
+      "required": ["time_s", "source_frame_index", "root_translation_m", "rotations_xyzw", "confidence", "status"],
+      "additionalProperties": false,
+      "description": "Column arrays of equal length N (frames). Per-joint arrays are [N][J] in skeleton joint order.",
+      "properties": {
+        "time_s": { "type": "array", "items": { "type": "number" } },
+        "source_frame_index": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "root_translation_m": { "type": "array", "items": { "$ref": "#/$defs/vec3" } },
+        "rotations_xyzw": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/quat" } } },
+        "confidence": { "type": "array", "items": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } } },
+        "status": { "type": "array", "items": { "type": "array", "items": { "enum": ["observed", "inferred", "held", "missing"] } } }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "frame_range": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+          "joint": { "type": "string" }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source_sha256", "raw_landmarks_path", "tracker", "solver_version", "processing"],
+      "properties": {
+        "source_sha256": { "type": "string" },
+        "raw_landmarks_path": { "type": "string" },
+        "tracker": {
+          "type": "object",
+          "required": ["name", "version", "model_sha256"],
+          "properties": { "name": { "type": "string" }, "version": { "type": "string" }, "model_sha256": { "type": "string" } }
+        },
+        "solver_version": { "type": "string" },
+        "calibration_id": { "type": ["string", "null"] },
+        "processing": { "type": "array", "items": { "type": "object", "required": ["stage", "params"], "properties": { "stage": { "type": "string" }, "params": { "type": "object" } } } }
+      }
+    }
+  },
+  "$defs": {
+    "vec3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "quat": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 1 }, "minItems": 4, "maxItems": 4 }
+  }
+}

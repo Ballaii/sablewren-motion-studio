@@ -1,0 +1,40 @@
+# Private / large media (see test_assets/MANIFEST.md)
+test_assets/**
+!test_assets/MANIFEST.md
+*.mp4
+*.mov
+*.fbx
+*.blend
+*.blend1
+/out/
+/runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+python/models/*.task
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Unity
+validation/unity/**/Library/
+validation/unity/**/Temp/
+validation/unity/**/Logs/
+validation/unity/**/UserSettings/
+validation/unity/**/Assets/Imported/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.claude/settings.local.json

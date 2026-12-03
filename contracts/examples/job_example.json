@@ -1,0 +1,11 @@
+{
+  "schema_version": "job/1.0",
+  "job_id": "example-take",
+  "source_path": "../test_assets/video/test_01.mp4",
+  "output_dir": "outputs/example-take",
+  "trim_start_s": 0.04,
+  "trim_end_s": 5.04,
+  "model_path": "models/pose_landmarker_full.task",
+  "blender_path": "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe",
+  "rig_path": "../test_assets/models/mannequin.fbx"
+}

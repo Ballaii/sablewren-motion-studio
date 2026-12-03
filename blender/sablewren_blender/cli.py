@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Headless entry point. Run with:
+
+  blender --background --factory-startup --python-exit-code 1 \
+      --python blender/sablewren_blender/cli.py -- \
+      --motion out/motion.json --rig test_assets/models/mannequin.fbx --out out/export
+
+Writes <out>/animation.fbx (armature only), <out>/character.fbx (armature + skinned
+meshes), <out>/animation.bvh when the BVH exporter is available, and <out>/bake_report.json.
+Any failure raises, so Blender exits with code 1.
+"""
+
+import argparse
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+import bpy  # noqa: E402
+
+from sablewren_blender import export, retarget  # noqa: E402
+from sablewren_blender.motion_io import load_motion  # noqa: E402
+from sablewren_blender.rig_profiles import detect_profile  # noqa: E402
+
+
+def parse_args(argv):
+    argv = argv[argv.index("--") + 1:] if "--" in argv else []
+    p = argparse.ArgumentParser(prog="sablewren_blender")
+    p.add_argument("--motion", required=True)
+    p.add_argument("--rig", required=True, help="rigged humanoid FBX")
+    p.add_argument("--out", required=True)
+    p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--save-blend", action="store_true")
+    return p.parse_args(argv)
+
+
+def import_rig(path):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=str(path), automatic_bone_orientation=False)
+    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if len(armatures) != 1:
+        raise RuntimeError(f"expected one armature in {path}, found {len(armatures)}")
+    armature = armatures[0]
+    # Drop any animation that came with the rig so only our bake is exported.
+    if armature.animation_data:
+        armature.animation_data.action = None
+    for action in list(bpy.data.actions):
+        bpy.data.actions.remove(action)
+    return armature
+
+
+def main():
+    args = parse_args(sys.argv)
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    motion = load_motion(args.motion)
+    armature = import_rig(args.rig)
+    profile, missing = detect_profile(b.name for b in armature.data.bones)
+    if missing:
+        raise RuntimeError(f"rig does not match profile {profile.name!r}; missing bones: {missing}")
+
+    retarget.check_target_rest_pose(armature, profile)
+    report = retarget.bake(motion, armature, profile, fps=args.fps)
+    export.export_fbx(out / "animation.fbx", armature, include_meshes=False)
+    export.export_fbx(out / "character.fbx", armature, include_meshes=True)
+    report["bvh"] = export.export_bvh(out / "animation.bvh", armature)
+    report.update(profile=profile.name, blender=bpy.app.version_string,
+                  root_motion=motion["root_motion"]["mode"])
+    if args.save_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(out / "bake.blend"))
+    (out / "bake_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print("SABLEWREN_BAKE_OK", json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

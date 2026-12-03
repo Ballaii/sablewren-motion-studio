@@ -1,0 +1,28 @@
+{
+  "skeleton_id": "sablewren.canonical.v1",
+  "description": "Canonical source skeleton. T-pose rest, glTF-style axes (see docs/conventions.md). All rest rotations are identity in v1, so every joint's local frame is parallel to the world frame at rest. Rest translations are placeholders for a 1.75 m subject; the solver replaces them with per-clip measured segment lengths along the same directions.",
+  "units": "meters",
+  "joints": [
+    { "id": "hips",            "parent": null,             "rest_translation_m": [0.0,    0.95,  0.0] },
+    { "id": "spine",           "parent": "hips",           "rest_translation_m": [0.0,    0.10,  0.0] },
+    { "id": "chest",           "parent": "spine",          "rest_translation_m": [0.0,    0.20,  0.0] },
+    { "id": "neck",            "parent": "chest",          "rest_translation_m": [0.0,    0.20,  0.0] },
+    { "id": "head",            "parent": "neck",           "rest_translation_m": [0.0,    0.10,  0.0] },
+    { "id": "left_shoulder",   "parent": "chest",          "rest_translation_m": [0.05,   0.17,  0.0] },
+    { "id": "left_upper_arm",  "parent": "left_shoulder",  "rest_translation_m": [0.13,   0.0,   0.0] },
+    { "id": "left_lower_arm",  "parent": "left_upper_arm", "rest_translation_m": [0.28,   0.0,   0.0] },
+    { "id": "left_hand",       "parent": "left_lower_arm", "rest_translation_m": [0.25,   0.0,   0.0] },
+    { "id": "right_shoulder",  "parent": "chest",          "rest_translation_m": [-0.05,  0.17,  0.0] },
+    { "id": "right_upper_arm", "parent": "right_shoulder", "rest_translation_m": [-0.13,  0.0,   0.0] },
+    { "id": "right_lower_arm", "parent": "right_upper_arm","rest_translation_m": [-0.28,  0.0,   0.0] },
+    { "id": "right_hand",      "parent": "right_lower_arm","rest_translation_m": [-0.25,  0.0,   0.0] },
+    { "id": "left_upper_leg",  "parent": "hips",           "rest_translation_m": [0.09,  -0.05,  0.0] },
+    { "id": "left_lower_leg",  "parent": "left_upper_leg", "rest_translation_m": [0.0,   -0.42,  0.0] },
+    { "id": "left_foot",       "parent": "left_lower_leg", "rest_translation_m": [0.0,   -0.42,  0.0] },
+    { "id": "left_toes",       "parent": "left_foot",      "rest_translation_m": [0.0,   -0.06,  0.13] },
+    { "id": "right_upper_leg", "parent": "hips",           "rest_translation_m": [-0.09, -0.05,  0.0] },
+    { "id": "right_lower_leg", "parent": "right_upper_leg","rest_translation_m": [0.0,   -0.42,  0.0] },
+    { "id": "right_foot",      "parent": "right_lower_leg","rest_translation_m": [0.0,   -0.42,  0.0] },
+    { "id": "right_toes",      "parent": "right_foot",     "rest_translation_m": [0.0,   -0.06,  0.13] }
+  ]
+}

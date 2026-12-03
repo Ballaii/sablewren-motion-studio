@@ -1,0 +1,10 @@
+# Lint config for blender/ and scripts/. python/ has its own config in python/pyproject.toml.
+line-length = 100
+target-version = "py311"  # Blender 5.x bundles Python 3.11+
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.isort]
+known-third-party = ["bpy", "mathutils"]
+known-first-party = ["sablewren_blender"]

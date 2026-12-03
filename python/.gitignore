@@ -1,0 +1,8 @@
+models/*
+!models/README.md
+outputs/
+
+.uv-cache/
+.uv-python/
+
+.tmp/

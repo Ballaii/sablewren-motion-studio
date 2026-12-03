@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sablewren"
+version = "0.1.0"
+description = "Local CPU motion reconstruction worker"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy", "scipy", "opencv-python", "mediapipe", "jsonschema", "av"]
+
+[project.scripts]
+sablewren-worker = "sablewren.worker.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["media: requires private test video", "blender: requires Blender", "unity: requires Unity"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
