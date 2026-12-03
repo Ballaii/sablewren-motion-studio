@@ -1,0 +1,37 @@
+<Window x:Class="Sablewren.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vp="clr-namespace:Sablewren.Desktop.Viewport" xmlns:tl="clr-namespace:Sablewren.Desktop.Timeline" Title="Sablewren Animation Studio" Width="1440" Height="900" MinWidth="1100" MinHeight="650">
+  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8">
+      <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+      <Button Content="Open output" Command="{Binding OpenOutputCommand}"/>
+      <Button Content="Settings" Command="{Binding SettingsCommand}"/>
+    </StackPanel>
+    <Expander Grid.Row="4" VerticalAlignment="Bottom" Header="Log" Foreground="{DynamicResource Brush.Text}" Margin="8" IsExpanded="True">
+      <ListBox ItemsSource="{Binding Log.Entries}" Height="160" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}" FontFamily="Consolas" FontSize="11"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><DataTrigger Binding="{Binding Level}" Value="warning"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding Level}" Value="error"><Setter Property="Foreground" Value="{DynamicResource Brush.Error}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+    </Expander>
+    <StackPanel Grid.Row="3" Margin="12,0,12,8">
+      <TextBlock Text="decode  ›  track  ›  solve  ›  filter  ›  write  ›  bake  ›  export" Foreground="{DynamicResource Brush.TextMuted}"/>
+      <TextBlock Text="{Binding Job.Stage}" Margin="0,4"/><ProgressBar Value="{Binding Job.Progress}" Maximum="1" Height="6" Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.Panel}"/>
+    </StackPanel>
+    <tl:TimelineControl Grid.Row="2" DataContext="{Binding Playback}"/>
+    <Grid Grid.Row="1" Margin="8"><Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="380"/></Grid.ColumnDefinitions>
+      <Border Style="{DynamicResource Panel}" Margin="0,0,8,0">
+        <StackPanel><TextBlock Text="SOURCE" Style="{DynamicResource Text.Section}" Margin="0,0,0,8"/>
+          <TextBlock Text="Source video" Style="{DynamicResource Text.Label}"/><TextBox Text="{Binding Job.SourcePath, UpdateSourceTrigger=PropertyChanged}"/><Button Content="Choose video…" Command="{Binding PickVideoCommand}"/>
+          <TextBlock Text="Rig FBX" Style="{DynamicResource Text.Label}" Margin="0,12,0,0"/><TextBox Text="{Binding Job.RigPath, UpdateSourceTrigger=PropertyChanged}"/><Button Content="Choose rig…" Command="{Binding PickRigCommand}"/>
+          <TextBlock Text="Trim in (source PTS seconds)" Style="{DynamicResource Text.Label}" Margin="0,12,0,0"/><TextBox Text="{Binding Job.TrimStart, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+          <TextBlock Text="Trim out (blank = source end)" Style="{DynamicResource Text.Label}"/><TextBox Text="{Binding Job.TrimEnd, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+          <Button Content="Run" Style="{DynamicResource Button.Primary}" Command="{Binding RunCommand}"/>
+        </StackPanel>
+      </Border>
+      <vp:SkeletonViewport x:Name="Preview" Grid.Column="1"/>
+      <Border Grid.Column="2" Margin="8,0,0,0" Style="{DynamicResource Panel}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock Text="SOURCE VIDEO" Style="{DynamicResource Text.Section}" Margin="0,4"/>
+        <Border Grid.Row="1" Background="{DynamicResource Brush.Viewport}"><MediaElement x:Name="SourcePlayer" Source="{Binding SourceVideo}" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform" MediaOpened="VideoOpened" MediaFailed="VideoFailed"/></Border>
+        <DockPanel Grid.Row="2" Margin="0,12,0,4"><Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshRunsCommand}"/><TextBlock Text="RUN HISTORY" Style="{DynamicResource Text.Section}" VerticalAlignment="Center"/></DockPanel>
+        <ListBox Grid.Row="3" ItemsSource="{Binding History.Runs}" SelectedItem="{Binding History.SelectedRun}" ><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" ToolTip="{Binding Manifest.JobId}" TextWrapping="Wrap"/></DataTemplate></ListBox.ItemTemplate></ListBox>
+      </Grid></Border>
+    </Grid>
+  </Grid>
+</Window>

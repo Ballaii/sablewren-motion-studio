@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Sablewren.Core/Sablewren.Core.csproj" />
+  <Project Path="src/Sablewren.Desktop/Sablewren.Desktop.csproj" />
+  <Project Path="tests/Sablewren.Core.Tests/Sablewren.Core.Tests.csproj" />
+  <Project Path="tests/Sablewren.FakeWorker/Sablewren.FakeWorker.csproj" />
+</Solution>

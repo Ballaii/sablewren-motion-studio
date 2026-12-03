@@ -33,7 +33,7 @@ video ─► decode (PTS kept) ─► MediaPipe Pose ─► raw_landmarks.json  
 | `python/` | Decode, tracking, solve, filter, worker CLI, tests | Codex |
 | `blender/` | Rig profile, retarget/bake, FBX/BVH export (**GPL-3.0**) | Claude Code |
 | `validation/unity/` | Unity Humanoid import and playback check | Codex |
-| `apps/desktop/` | WPF shell (phase 3, stub) | Codex |
+| `apps/desktop/` | WPF desktop app (.NET 10): run jobs, 3D skeleton preview, timeline, run history | Codex + Claude Code |
 | `docs/` | Audit, ADRs, acceptance, original planning notes | Claude Code |
 | `test_assets/` | Local-only media; only `MANIFEST.md` is tracked | — |
 
@@ -53,6 +53,12 @@ Blender adapter known-answer test (uses a Mixamo-style rig you supply):
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python blender/tests/test_bake_known_answer.py -- test_assets/models/mannequin.fbx
+```
+
+Desktop app:
+
+```powershell
+dotnet run --project apps/desktop/src/Sablewren.Desktop
 ```
 
 Full run instructions live in [python/README.md](python/README.md) and [blender/README.md](blender/README.md).

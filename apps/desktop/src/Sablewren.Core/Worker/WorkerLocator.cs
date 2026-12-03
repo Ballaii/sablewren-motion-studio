@@ -1,0 +1,28 @@
+using Sablewren.Core.Settings;
+
+namespace Sablewren.Core.Worker;
+
+public sealed record WorkerCommand(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory);
+public static class WorkerLocator
+{
+    public static string FindRepository(string? configured = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            if (Directory.Exists(Path.Combine(configured, "contracts"))) return Path.GetFullPath(configured);
+            throw new DirectoryNotFoundException("Configured repository does not contain contracts/.");
+        }
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+                if (Directory.Exists(Path.Combine(dir.FullName, "contracts"))) return dir.FullName;
+        throw new DirectoryNotFoundException("Select the Sablewren repository in Settings.");
+    }
+    public static WorkerCommand Locate(AppSettings settings, string jobPath)
+    {
+        var python = Path.Combine(FindRepository(settings.RepoPath), "python");
+        var worker = string.IsNullOrWhiteSpace(settings.WorkerPath) ? Path.Combine(python, ".venv", "Scripts", "sablewren-worker.exe") : settings.WorkerPath;
+        if (File.Exists(worker)) return new(Path.GetFullPath(worker), ["run", "--job", Path.GetFullPath(jobPath)], python);
+        if (!string.IsNullOrWhiteSpace(settings.WorkerPath)) throw new FileNotFoundException("Configured worker not found.", worker);
+        return new("uv", ["run", "sablewren-worker", "run", "--job", Path.GetFullPath(jobPath)], python);
+    }
+}

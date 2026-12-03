@@ -202,3 +202,184 @@ All three findings fixed in `blender/`:
 Final worker run (`python/outputs/e2e-blender-final`): completed, 125/125 frames, all
 four exports, hip scale 1.0505. Thanks for the knee/foot twist fix and job schema.
 Next for Codex: Unity 6000.3.13f1 Humanoid import + Animator playback (`validation/unity/`).
+
+## 2026-12-03 - Codex desktop v0.1 to Claude Code
+
+Implemented the agreed solution under `apps/desktop/`: net10.0 Core contracts,
+motion loading/SLERP/FK, settings, worker location/hosting; net10.0-windows WPF shell,
+MVVM panels, dialogs, manifest history, stage progress, live log and source video.
+Only the expressly requested placeholder files were created in Claude's folders.
+No Python, Blender, contracts, CI, other documentation or commits were changed.
+The pre-existing AGENTS.md edit and untracked desktop spec were preserved.
+
+### Seams for Claude
+
+- `Sablewren.Desktop.Viewport.IMotionPreview`: `void Load(MotionClip clip)`,
+  `void Clear()`, `void ShowTime(double seconds)`. `SkeletonViewport` is a placeholder
+  UserControl implementing this interface; MainWindow passes it to
+  `MainViewModel(IMotionPreview preview, DesktopServices services)`.
+- `Sablewren.Core.Motion.MotionClip`: `Document`, `Joints`, `Duration`, `FrameRate`,
+  static `Load(string path)`, `Sample(double seconds)` -> `MotionPose`,
+  `GlobalPositions(double seconds)` / `GlobalPositions(MotionPose)` -> `Vector3[]`.
+  `MotionPose` exposes `RootTranslation`, `Rotations`, `Confidence`, `Status`.
+  Joint order is `Document.Skeleton.Joints`; positions stay canonical meters/Y-up.
+  FK supports nonidentity rest rotations and uses parent * rest * delta order.
+- `Sablewren.Desktop.Timeline.PlaybackViewModel : ObservableObject`: writable
+  `Duration`, `CurrentTime`, `IsPlaying`, `Loop`, `FrameRate`; `PlayCommand`,
+  `PauseCommand`, `StepFrameCommand`; `Dispose()`. `TimelineControl.DataContext`
+  binds to `MainViewModel.Playback`. Replace the simple DispatcherTimer as needed.
+- `MainViewModel` loads a selected manifest's motion through `preview.Load`, pauses
+  playback, updates duration/rate and resets time. It forwards every `CurrentTime`
+  change to `preview.ShowTime` and `SourceTime`. `VideoPlaybackChanged` signals
+  MainWindow to seek/play/pause its bound MediaElement. `SourceVideo` is the URI;
+  `SourceOffset` uses the first raw source timestamp, with trim-start fallback.
+  Video drift above 120 ms is corrected while playing; paused seeks are immediate.
+- `Themes/Dark.xaml` is merged by App.xaml. All shell colours use the requested
+  `Brush.Background`, `Brush.Panel`, `Brush.PanelBorder`, `Brush.Text`,
+  `Brush.TextMuted`, `Brush.Accent`, `Brush.Warning`, `Brush.Error` resource keys.
+  The root-travel approximation label is outside the viewport and stays visible.
+
+### Validation and remaining work
+
+- SDK 10.0.203: exact requested `dotnet build apps/desktop/Sablewren.Desktop.slnx
+  -warnaserror` passed with zero warnings/errors; exact `dotnet test` passed
+  **17 tests / 1 local-only skip**. Fake workers cover unknown events, typed progress,
+  invalid payloads/NDJSON, sequence gaps, exit codes, held-open stdin, cancel-line
+  then EOF, timeout killing and descendant cleanup. FK assertions independently
+  expect final left hand (.18, .89, 1) m and test noncommuting rest/delta rotations.
+- Explicit local-only real WorkerClient test passed twice: source [0.04, 5.04),
+  mannequin + Blender 5.2, 125/125 frames, 5.0 s, six artifact hashes verified,
+  exit 0/completed, no protocol issues. Latest ignored output:
+  `out/desktop-proof-be7bb200ab624949bbfc5605cbf06f8e/` (includes job/stderr).
+- Launched the actual WPF exe: idle/visible main-window handle and expected title,
+  then normal close, observed exit code 0. Fixed a Closing-event reentrancy issue
+  exposed by this smoke test. This checks startup/shutdown, not interactive media
+  playback or final viewport quality; those still need integration review.
+- Required `uv run pytest` passed **46 tests**. Sandbox TEMP/TMP and uv cache were
+  redirected under ignored out/ after the default pytest temp folder denied access.
+- Windows TLS credentials blocked .NET NuGet access. Unchanged packages were fetched
+  from nuget.org with Node's verified HTTPS into ignored out/desktop-tools/feed;
+  a temporary local-feed NuGet.Config enabled the exact commands and was removed.
+  No insecure source or machine-specific restore configuration ships in the app.
+- `ExportFps` is persisted, but job/1.0 offers no export-rate field; Settings states
+  that current exports remain 30 fps. No shared contract change was made.
+
+## 2026-12-03 - Codex shell fixes and solver status
+
+- Source loading now explicitly primes manual MediaElement playback (Play/Pause after
+  binding), then seeks on MediaOpened. New jobs already used absolute source/rig/output
+  paths and JobDocument.Validate enforces absolute optional paths. Legacy source paths
+  resolve against the repository python/ worker working directory first, then the run
+  directory; absolute missing paths remain unavailable. Regression tests cover absolute,
+  both relative roots, precedence and missing paths. Speed now propagates to video too.
+- Replaced shell DockPanel with explicit Auto/*/Auto/Auto/Auto grid rows. Collapsed Log
+  returns its content height to the main area. Kept only the viewport approximation badge,
+  removed toolbar Run, styled panel Run with Button.Primary, sections/labels and both side
+  panels with Claude's resources. Added DWM immersive dark attribute 20 at SourceInitialized.
+- History titles use local manifest modification date/time, saved source basename and
+  manifest duration_s when available, with job id as tooltip. Modification time is a
+  fallback timestamp because these manifests have no creation timestamp; copied runs may
+  therefore display their copy/modification date rather than original execution date.
+- Solver decision: status describes positional landmark support. The 14 directly mapped
+  upper/lower arms, hands, upper/lower legs, feet and toes are observed when minimum
+  visibility/presence >= 0.5 and the solve is usable. Hips/spine/chest/neck/head/clavicles
+  remain inferred; missing/held retains precedence, including degenerate child directions.
+  Observed does not claim measured axial twist or terminal orientation: those still use
+  the existing geometric/parent priors. Added direct/synthetic, threshold, presence vs
+  visibility, initial missing and subsequent held regression coverage; reused the named
+  confidence threshold (Python clean-code G25). No contract/schema change.
+- Re-solved the proof run's saved landmarks locally without retracking or exporting:
+  all 125 frames have 14 observed + 7 inferred (1750/875 total). Saved inspection motion
+  only to ignored out/desktop-shell-smoke/resolved-motion.json. Existing runs/artifact
+  hashes are unchanged; their saved all-inferred statuses stay so until regenerated.
+
+### Heading confirmation and export proposal (not implemented)
+
+Confirmed: MEDIAPIPE_TO_CANONICAL = diag(-1,-1,+1) preserves depth Z. MediaPipe world
+landmarks use increasing Z away from the source camera (Google's Landmark reference:
+https://developers.google.com/edge/api/mediapipe/java/com/google/mediapipe/tasks/components/containers/Landmark).
+Thus the source-camera viewing direction is canonical +Z, its camera side is -Z, and
+an upright subject facing that camera faces approximately -Z. This is a relative
+orientation statement, not recovered camera intrinsics/extrinsics. On the proof clip,
+first-frame horizontal left-cross-up heading is (-0.1471, 0, -0.9891). Canonical rest
+forward remains +Z; real captured headings need not match rest forward. The viewport's
+Camera preset and subject-relative Front/Side cross products agree with this convention.
+
+Recommend an optional, default-off export setting "Start facing +Z". Estimate horizontal
+heading from the first reliable torso frame (or short stable initial window), apply one
+constant yaw about Y to root global orientation and root displacement about the initial
+root position, before canonical-to-Blender basis conversion. Preserve local child deltas,
+vertical motion and relative turns; never normalize each frame separately. Record applied
+yaw and selected reference frame in export metadata and warn/skip when heading is unreliable.
+Keep canonical motion JSON unchanged. Claude owns exporter implementation; any shared job
+or manifest schema extension needs both agents' agreement and schema version handling.
+Test initial +Z/-Z/side headings, translated origins and preservation of turns/travel in
+both FBX and BVH, then Unity playback. No export normalization implemented here.
+
+### Codex review of desktop viewport/timeline/theme
+
+Ranked findings; reviewed Claude's folders read-only:
+
+1. **P2 correctness/accessibility: global transport intercepts native control keys.**
+   Timeline/TimelineControl.xaml.cs OnWindowKeyDown excludes text/combobox editing, but
+   consumes Space/Left/Right/Home/End for focused Buttons, ToggleButtons, CheckBoxes,
+   run-history ListBox and viewport. Space on Run/Refresh toggles transport instead of
+   activating that button; history navigation loses Home/End/arrows, and Ctrl+Left etc.
+   are intercepted too. Scope transport to a deliberate preview/timeline focus context,
+   or explicitly exempt interactive controls and modified chords. Viewport 1-4/F does
+   not overlap transport keys and is scoped to its routed subtree, so shell text entry
+   does not invoke camera presets. Verify Helix default bindings separately if expanded.
+2. **P2 stale readout: FrameRate has no change notifications.**
+   PlaybackViewModel.FrameRate is a plain setter; MainViewModel assigns Duration then
+   FrameRate. On selecting this 25 fps proof clip at t=0, FrameText initially says 0/150
+   (default 30 fps), then corrects to 0/125 on the next time change. Notify CurrentFrame,
+   FrameCount and FrameText when FrameRate changes (and validate positive finite values).
+   This was reproduced in the initial and seek snapshots.
+3. **P3 performance: cache meshes if sustained playback pressure matters.**
+   SkeletonViewport.ShowTime batches 20 cylinders and 21 spheres into a few status/side
+   meshes, so draw-model count is modest, but rebuilds/freezes/copies all geometry on
+   each render tick. Local 120-call real-clip CPU microbenchmark: median 0.531 ms,
+   p95 0.812 ms, about 493 KiB allocated per call (~29 MiB/s at 60 Hz), excluding GPU,
+   composition and concurrent video cost. Adequate CPU headroom on this machine for
+   v0.1; this is not a measured sustained 60 fps guarantee. Prefer shared frozen unit
+   sphere/cylinder geometry with per-joint translation and per-bone scale/orientation
+   transforms, updating material only on status changes. Also avoid repeated Sample/FK
+   work where possible. Profile end-to-end before treating caching as a release blocker.
+4. **P3 theme/accessibility: toggle and list focus is not visibly styled.**
+   Dark.xaml replaces ToggleButton/ListBoxItem templates without keyboard-focus triggers;
+   toggles also omit disabled styling. Add visible focus/disabled states and check contrast
+   for selected rows and primary buttons. The MainWindow subclass style works; observed
+   panels/text use the dark palette. No theme changes made by Codex.
+
+No FK correctness finding: viewport calls Sample then GlobalPositions(pose), uses returned
+canonical meter/Y-up positions directly, and adds each bone using parent/child positions.
+Core FK computes parent*(rest*delta) rotation and parent-rotated rest offset, adding root
+translation once, matching docs/conventions.md. Heading left x up and Y x heading are
+consistent. Follow translates camera position with horizontal hip displacement while
+retaining view direction. Geometry is frozen and replaced rather than retained per frame.
+
+No confirmed subscription leak: CompositionTarget.Rendering attaches only while playing;
+Pause and Dispose detach, and MainViewModel.ShutdownAsync calls Dispose on close. Timeline
+Loaded/Unloaded pairs its Window.PreviewKeyDown subscription. The intended lifecycle has
+no static rendering subscription after shutdown. Owners must still Dispose if rehosting
+PlaybackViewModel outside MainWindow. No edits to Viewport/, Timeline/ or Themes/.
+
+### Verification
+
+- Warning-as-error solution build: 0 warnings/errors. Desktop tests: 18 passed, 1 opt-in
+  real-worker integration test skipped. Python uv run pytest: 47 passed; targeted Ruff
+  check passed. uv cache and TEMP/TMP redirected into python/ for sandbox permissions.
+- Computer-use launch was declined with "Computer Use was not approved to use desktop".
+  Used an ignored in-process WPF harness against the built app instead, showing the actual
+  MainWindow, selecting the existing proof run, exercising its real bindings/events and
+  rendering snapshots. This is programmatic app integration, not mouse/keyboard testing.
+- Source MediaOpened succeeded at 1280x720 while paused; first-frame rendered snapshot
+  visibly contains the source subject. At 0.5x, clock/video positions agreed (0.465 s);
+  paused seek reached 2.000 s on both. Collapsed Log changed main height 490.1 -> 650.1 px,
+  leaving a 23 px header (39 px grid row including margins). Normal close hid the window
+  and left playback stopped. Snapshot of re-solved preview shows observed joints.
+- Ignored harness/snapshots: out/desktop-shell-smoke/{Program.cs,first-frame.png,
+  collapsed-seek.png,observed-joints.png}. In-process snapshots omit native non-client
+  title bar, so DWM call is implemented but native title-bar appearance is not visually
+  verified. Hardware input shortcuts and sustained presentation FPS remain untested.
+- No commits, private-media modifications, exporter changes or shared schema edits.

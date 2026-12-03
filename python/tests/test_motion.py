@@ -69,6 +69,30 @@ def test_landmarks_solve_fk_roundtrip(raw):
     np.testing.assert_allclose(reconstructed, points, atol=0.045)
 
 
+def test_direct_landmark_status_threshold_and_dropout(raw):
+    frame = raw["frames"][0]
+    points, confidence = landmark_positions(frame)
+    skeleton = measured_skeleton(points[None], confidence[None])
+    solver = RotationSolver(skeleton)
+    result = solver.solve(points, confidence)
+    direct = [6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    assert all(result.status[j] == "observed" for j in direct)
+    assert all(result.status[j] == "inferred" for j in [0, 1, 2, 3, 4, 5, 9])
+    # Wrist is directly supported, but either presence or visibility can invalidate it.
+    frame["presence"][15] = 0.499
+    _, quality = landmark_positions(frame)
+    assert solver.solve(points, quality).status[8] == "held"
+    fresh = RotationSolver(skeleton)
+    assert fresh.solve(points, quality).status[8] == "missing"
+    frame["presence"][15] = 1.0
+    frame["visibility"][15] = 0.5
+    _, quality = landmark_positions(frame)
+    assert fresh.solve(points, quality).status[8] == "observed"
+    frame["visibility"][15] = 0.499
+    _, quality = landmark_positions(frame)
+    assert RotationSolver(skeleton).solve(points, quality).status[8] == "missing"
+
+
 def test_continuity_and_normalization():
     values = np.tile([0.1, 0.2, 0.3, 0.9], (4, 21, 1))
     values[1::2] *= -2

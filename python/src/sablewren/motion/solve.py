@@ -15,6 +15,11 @@ from sablewren.motion import (
 
 CONFIDENCE_THRESHOLD = 0.5
 EPSILON = 1e-8
+DIRECT_LANDMARK_JOINTS = frozenset(
+    f"{side}_{joint}"
+    for side in ("left", "right")
+    for joint in ("upper_arm", "lower_arm", "hand", "upper_leg", "lower_leg", "foot", "toes")
+)
 
 
 def landmark_positions(frame: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -96,10 +101,10 @@ class RotationSolver:
             valid_children = [
                 child
                 for child in children
-                if confidence[child] >= 0.5
+                if confidence[child] >= CONFIDENCE_THRESHOLD
                 and np.linalg.norm(positions[child] - positions[index]) > EPSILON
             ]
-            if confidence[index] < 0.5 or (children and not valid_children):
+            if confidence[index] < CONFIDENCE_THRESHOLD or (children and not valid_children):
                 rotation = self.previous_global[index]
                 state = "held" if self.seen[index] else "missing"
             elif not children:
@@ -109,6 +114,9 @@ class RotationSolver:
             else:
                 rotation, state = self._orient(index, valid_children, (positions, confidence))
                 self.seen[index] = True
+            # Status describes landmark support, not full observability of axial twist.
+            if state == "inferred" and joint["id"] in DIRECT_LANDMARK_JOINTS:
+                state = "observed"
             global_rotations[index] = rotation
             rest = Rotation.from_quat(joint["rest_rotation_xyzw"]).as_matrix()
             local.append(Rotation.from_matrix(rest.T @ parent_rotation.T @ rotation).as_quat())

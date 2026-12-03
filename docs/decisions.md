@@ -16,3 +16,6 @@ Earlier entries come from the planning notes ([note 05](notes/05%20-%20Developme
 | 2026-12-03 | CPU inference baseline; GPU optional. | Runs anywhere; benchmark on owner's NVIDIA machine later. |
 | 2026-12-03 | Python 3.12 for the worker, managed by uv. | MediaPipe wheel availability; system Python is 3.14. |
 | 2026-12-03 | Test media is local-only; CI uses synthetic fixtures. | Mixamo and owner footage are not redistributable. |
+| 2026-12-03 | Desktop UI v0.1: WPF on .NET 10, MVVM (CommunityToolkit.Mvvm), dark tool theme, run + preview scope. | Owner choice; see `docs/desktop-ui.md`. |
+| 2026-12-03 | Skeleton-first viewport with HelixToolkit.Wpf 3.1.2; skinned mannequin preview later behind `IMotionPreview`. | Lowest-risk path to a useful preview. |
+| 2026-12-03 | Viewport camera presets follow the subject's measured facing; a separate "Camera" view matches the source video. | Real clips face any direction (camera-facing subjects face -Z in canonical space). |

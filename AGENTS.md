@@ -8,7 +8,8 @@ Two coding agents work in this repo. Read this before changing anything.
 |------|-------|-------|
 | `python/` (decode, tracking, solve, filter, worker CLI, tests) | Codex | |
 | `validation/unity/` | Codex | Unity 6.3 LTS (6000.3.x) import + Animator playback check |
-| `apps/desktop/` (WPF shell, process host) | Codex | Phase 3; stub only now |
+| `apps/desktop/` (Core library, worker host, shell, view models, tests) | Codex | See `docs/desktop-ui.md` |
+| `apps/desktop/src/Sablewren.Desktop/{Viewport,Timeline,Themes}/` | Claude Code | 3D preview, timeline, dark theme |
 | `blender/` (rig profile, retarget, bake, FBX/BVH export) | Claude Code | GPL-3.0, see `blender/LICENSE` |
 | `docs/`, `.github/`, `packaging/` | Claude Code | |
 | `contracts/`, `docs/conventions.md` | **Shared** | Change only with both agents agreeing; bump schema version |
