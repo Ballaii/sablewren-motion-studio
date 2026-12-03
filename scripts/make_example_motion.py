@@ -65,8 +65,7 @@ def main():
                        "tracker": {"name": "synthetic", "version": "1", "model_sha256": "none"},
                        "solver_version": "synthetic", "calibration_id": None, "processing": []},
     }
-    OUT.write_text(json.dumps(motion, separators=(",", ":")) + "
-", encoding="utf-8")
+    OUT.write_text(json.dumps(motion, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)} ({n} frames)")
 
 
