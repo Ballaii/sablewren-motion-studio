@@ -74,8 +74,10 @@ def test_shared_placement_preserves_separation(raw, timing):
         for point in frame["image_xyz"]:
             point[0] += 0.2
     motions = [solve_clip(r, timing) for r in (raw, right)]
+    solved_y = [m["samples"]["root_translation_m"][0][1] for m in motions]
     place_actors([raw, right], motions)
-    assert motions[0]["samples"]["root_translation_m"][0] == [0, 0, 0]
+    assert motions[0]["samples"]["root_translation_m"][0] == [0, solved_y[0], 0]
+    assert motions[1]["samples"]["root_translation_m"][0][1] == solved_y[1]
     assert motions[1]["samples"]["root_translation_m"][0][0] < -0.2
     assert motions[1]["samples"]["root_translation_m"][0][2] == 0
 

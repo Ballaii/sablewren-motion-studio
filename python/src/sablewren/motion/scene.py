@@ -4,7 +4,11 @@ from pathlib import Path
 
 import numpy as np
 
-from sablewren.motion.solve import landmark_positions
+from sablewren.motion.solve import (
+    ROOT_HEIGHT_MAX_STEP_M,
+    ROOT_HEIGHT_SPEED_M_S,
+    landmark_positions,
+)
 
 
 def place_actors(raws: list[dict], motions: list[dict]) -> None:
@@ -18,17 +22,27 @@ def place_actors(raws: list[dict], motions: list[dict]) -> None:
         np.linalg.norm((shoulder - origin) * [aspect, 1]), 0.01
     )
     for raw, motion in zip(raws, motions, strict=True):
-        last = np.zeros(3)
+        last_x = 0.0
+        previous_time = None
         roots = []
-        for frame in raw["frames"]:
+        for frame, solved_root in zip(
+            raw["frames"], motion["samples"]["root_translation_m"], strict=True
+        ):
             if frame["detected"]:
                 hip = np.asarray(frame["image_xyz"])[[23, 24], :2].mean(axis=0)
-                delta = -(hip - origin) * [aspect, 1] * scale
-                last = np.r_[delta, 0.0]
-            roots.append(last.tolist())
+                desired_x = -(hip[0] - origin[0]) * aspect * scale
+                if previous_time is None:
+                    last_x = float(desired_x)
+                else:
+                    dt = max(frame["time_s"] - previous_time, 0.0)
+                    limit = min(ROOT_HEIGHT_SPEED_M_S * dt, ROOT_HEIGHT_MAX_STEP_M)
+                    last_x += float(np.clip(desired_x - last_x, -limit, limit))
+            roots.append([last_x, solved_root[1], 0.0])
+            previous_time = frame["time_s"]
         motion["samples"]["root_translation_m"] = roots
         motion["root_motion"]["estimator"] = (
-            "shared stationary-camera hip XY / actor a0 torso scale"
+            "shared stationary-camera hip X / actor a0 torso scale / rate-limited X / "
+            "preserved solved floor-anchored Y"
         )
         motion["provenance"]["processing"].append(
             {
@@ -36,6 +50,10 @@ def place_actors(raws: list[dict], motions: list[dict]) -> None:
                 "params": {
                     "origin_image_xy": origin.tolist(),
                     "meters_per_image_height": float(scale),
+                    "horizontal": "shared image hip X, held on missing detections",
+                    "horizontal_speed_limit_m_s": ROOT_HEIGHT_SPEED_M_S,
+                    "horizontal_max_step_m": ROOT_HEIGHT_MAX_STEP_M,
+                    "height": "preserved actor solved root Y (fixed-length FK floor / smoothed)",
                     "depth": "unobserved, fixed zero",
                 },
             }

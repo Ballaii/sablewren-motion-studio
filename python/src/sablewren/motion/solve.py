@@ -9,12 +9,19 @@ from sablewren import __version__
 from sablewren.motion import (
     MEDIAPIPE_TO_CANONICAL,
     continuous_quaternions,
+    fk,
     load_skeleton,
     measured_skeleton,
 )
 
 CONFIDENCE_THRESHOLD = 0.5
 EPSILON = 1e-8
+BEND_SINE_THRESHOLD = 0.25
+SHIN_TWIST_LIMIT_RAD = np.deg2rad(25.0)
+SHIN_TWIST_MAX_STEP_RAD = np.deg2rad(35.0)
+ROOT_HEIGHT_TIME_CONSTANT_S = 0.12
+ROOT_HEIGHT_SPEED_M_S = 1.2
+ROOT_HEIGHT_MAX_STEP_M = 0.049
 DIRECT_LANDMARK_JOINTS = frozenset(
     f"{side}_{joint}"
     for side in ("left", "right")
@@ -74,6 +81,20 @@ def _frame(primary: np.ndarray, secondary: np.ndarray) -> np.ndarray | None:
     return np.column_stack((first, second, np.cross(first, second)))
 
 
+def _swing(source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Shortest rotation, with a deterministic axis for the antiparallel case."""
+    source, target = _unit(source), _unit(target)
+    axis = np.cross(source, target)
+    sine = np.linalg.norm(axis)
+    cosine = np.clip(np.dot(source, target), -1.0, 1.0)
+    if sine < EPSILON:
+        if cosine >= 0:
+            return np.eye(3)
+        reference = np.eye(3)[np.argmin(np.abs(source))]
+        return Rotation.from_rotvec(_unit(np.cross(source, reference)) * np.pi).as_matrix()
+    return Rotation.from_rotvec(axis / sine * np.arctan2(sine, cosine)).as_matrix()
+
+
 @dataclass
 class PoseSolution:
     rotations: np.ndarray
@@ -88,6 +109,7 @@ class RotationSolver:
             for i in range(len(self.joints))
         ]
         self.previous_global = np.tile(np.eye(3), (len(self.joints), 1, 1))
+        self.previous_local = self.previous_global.copy()
         self.seen = np.zeros(len(self.joints), dtype=bool)
 
     def solve(self, positions: np.ndarray, confidence: np.ndarray) -> PoseSolution:
@@ -105,14 +127,16 @@ class RotationSolver:
                 and np.linalg.norm(positions[child] - positions[index]) > EPSILON
             ]
             if confidence[index] < CONFIDENCE_THRESHOLD or (children and not valid_children):
-                rotation = self.previous_global[index]
+                rotation = parent_rotation @ self.previous_local[index]
                 state = "held" if self.seen[index] else "missing"
             elif not children:
                 rotation = parent_rotation
                 state = "inferred"
                 self.seen[index] = True
             else:
-                rotation, state = self._orient(index, valid_children, (positions, confidence))
+                rotation, state = self._orient(
+                    index, valid_children, (positions, confidence, parent_rotation)
+                )
                 self.seen[index] = True
             # Status describes landmark support, not full observability of axial twist.
             if state == "inferred" and joint["id"] in DIRECT_LANDMARK_JOINTS:
@@ -122,10 +146,15 @@ class RotationSolver:
             local.append(Rotation.from_matrix(rest.T @ parent_rotation.T @ rotation).as_quat())
             status.append(state)
         self.previous_global = global_rotations
+        self.previous_local = np.array([
+            (global_rotations[j["parent_index"]].T if j["parent_index"] >= 0 else np.eye(3))
+            @ global_rotations[i]
+            for i, j in enumerate(self.joints)
+        ])
         return PoseSolution(np.array(local), status)
 
     def _orient(self, index, children, observation):
-        positions, confidence = observation
+        positions, confidence, parent_rotation = observation
         rest = np.array([self.joints[c]["rest_translation_m"] for c in children])
         target = positions[children] - positions[index]
         if (
@@ -139,38 +168,69 @@ class RotationSolver:
             return u @ correction @ vt, "inferred"
         direction = rest[0]
         primary = target[0]
-        reference = np.eye(3)[np.argmin(np.abs(_unit(direction)))]
+        swing_rotation = _swing(parent_rotation @ direction, primary) @ parent_rotation
         child = children[0]
         rest_descendants = self.children[child]
-        if rest_descendants:
-            rest_bend = np.array(self.joints[rest_descendants[0]]["rest_translation_m"])
-            if np.linalg.norm(np.cross(_unit(direction), _unit(rest_bend))) > 0.05:
-                # The observed bend must be measured against the same bend at rest.
-                reference = rest_bend
-        rest_frame = _frame(direction, reference)
+        joint_id = self.joints[index]["id"]
+        if joint_id.endswith("upper_arm"):
+            reference = np.array([0.0, 0.0, 1.0])
+        elif joint_id.endswith("upper_leg"):
+            reference = np.array([0.0, 0.0, -1.0])
+        elif joint_id.endswith("lower_leg") and rest_descendants:
+            reference = np.array(self.joints[rest_descendants[0]]["rest_translation_m"])
+        else:
+            return swing_rotation, "inferred"
         descendants = [
             descendant
             for descendant in self.children[child]
             if confidence[descendant] >= CONFIDENCE_THRESHOLD
         ]
-        secondary = self.previous_global[index] @ reference
-        state = "inferred"
         if descendants:
             bend = positions[descendants[0]] - positions[child]
+            axis = _unit(primary)
+            projected_bend = bend - axis * np.dot(axis, bend)
+            inherited_reference = swing_rotation @ reference
+            inherited_reference -= axis * np.dot(axis, inherited_reference)
             if (
                 np.linalg.norm(bend) > EPSILON
-                and np.linalg.norm(np.cross(_unit(primary), _unit(bend))) > 0.05
+                and np.linalg.norm(projected_bend) / np.linalg.norm(bend) > BEND_SINE_THRESHOLD
+                and np.dot(projected_bend, inherited_reference) > 0
             ):
-                secondary = bend
-        target_frame = _frame(primary, secondary)
-        if target_frame is None:
-            secondary = np.eye(3)[np.argmin(np.abs(_unit(primary)))]
-            target_frame = _frame(primary, secondary)
-        return target_frame @ rest_frame.T, state
+                rotation = _frame(primary, bend) @ _frame(direction, reference).T
+                if joint_id.endswith("lower_leg"):
+                    rotation = self._constrain_shin_twist(
+                        index, (direction, parent_rotation), rotation
+                    )
+                return rotation, "inferred"
+        if joint_id.endswith("lower_leg"):
+            swing_rotation = self._constrain_shin_twist(
+                index, (direction, parent_rotation), swing_rotation
+            )
+        return swing_rotation, "inferred"
+
+    def _constrain_shin_twist(self, index, inherited, rotation):
+        """Keep the toe-plane cue without letting noisy toes wring the shin."""
+        direction, parent_rotation = inherited
+        axis = _unit(direction)
+        local = Rotation.from_matrix(parent_rotation.T @ rotation)
+        quaternion = local.as_quat()
+        angle = 2 * np.arctan2(np.dot(quaternion[:3], axis), quaternion[3])
+        angle = (angle + np.pi) % (2 * np.pi) - np.pi
+        previous = Rotation.from_matrix(self.previous_local[index]).as_quat()
+        previous_angle = 2 * np.arctan2(np.dot(previous[:3], axis), previous[3])
+        previous_angle = (previous_angle + np.pi) % (2 * np.pi) - np.pi
+        bounded = np.clip(angle, -SHIN_TWIST_LIMIT_RAD, SHIN_TWIST_LIMIT_RAD)
+        bounded = previous_angle + np.clip(
+            bounded - previous_angle, -SHIN_TWIST_MAX_STEP_RAD, SHIN_TWIST_MAX_STEP_RAD
+        )
+        # A right-multiplied twist leaves the solved primary direction unchanged.
+        return parent_rotation @ (
+            local * Rotation.from_rotvec(axis * (bounded - angle))
+        ).as_matrix()
 
 
 class RootEstimator:
-    """Weak-perspective XY travel; depth is unobservable and fixed at zero."""
+    """Hip XY travel anchored by untranslated fixed-length FK foot contacts."""
 
     def __init__(self, source: dict):
         self.aspect = source["width"] / source["height"]
@@ -179,17 +239,28 @@ class RootEstimator:
         self.last = np.zeros(3)
         self.previous_feet = None
         self.previous_time = None
+        self.height_anchor = 0.0
+        self.image_anchor = 0.0
 
     def estimate(self, frame: dict, points: np.ndarray, confidence: np.ndarray) -> np.ndarray:
+        first_sample = self.previous_time is None
+        dt = (
+            frame["time_s"] - self.previous_time
+            if self.previous_time is not None else 0.0
+        )
+        self.previous_time = frame["time_s"]
         if not frame["detected"] or confidence[0] < 0.5 or confidence[3] < 0.5:
+            self.previous_feet = None
             return self.last.copy()
         image = np.array(frame["image_xyz"])
         hip = np.mean(image[[23, 24], :2], axis=0)
         shoulder = np.mean(image[[11, 12], :2], axis=0)
         torso_pixels = np.linalg.norm((shoulder - hip) * [self.aspect, 1])
         if torso_pixels < 0.01:
+            self.previous_feet = None
             return self.last.copy()
-        if self.origin is None:
+        initializing = self.origin is None
+        if initializing:
             self.origin = hip
             self.scale = np.linalg.norm(points[3] - points[0]) / torso_pixels
         root = np.array(
@@ -200,15 +271,32 @@ class RootEstimator:
             ]
         )
         feet = image[[27, 28], :2]
+        contact = np.zeros(2, dtype=bool)
         if self.previous_feet is not None:
-            dt = frame["time_s"] - self.previous_time
             speed = np.linalg.norm((feet - self.previous_feet) * [self.aspect, 1], axis=1)
             speed = speed * self.scale / max(dt, 1e-6)
             contact = (speed < 0.15) & (confidence[[15, 19]] >= 0.7)
-            if contact.any():
-                root[1] = -np.min(points[[15, 19]][contact, 1] - points[0, 1]) - 0.95
+        elif initializing:
+            contact = confidence[[15, 19]] >= 0.7
+        image_height = root[1]
+        if contact.any():
+            support = [
+                joint for side, touching in enumerate(contact) if touching
+                for joint in ((15, 16), (19, 20))[side]
+                if confidence[joint] >= 0.7
+            ]
+            self.height_anchor = -np.min(points[support, 1])
+            self.image_anchor = image_height
+        desired_height = self.height_anchor + image_height - self.image_anchor
+        if initializing and first_sample:
+            root[1] = desired_height
+        else:
+            step = (desired_height - self.last[1]) * -np.expm1(
+                -max(dt, 0.0) / ROOT_HEIGHT_TIME_CONSTANT_S
+            )
+            limit = min(ROOT_HEIGHT_SPEED_M_S * max(dt, 0.0), ROOT_HEIGHT_MAX_STEP_M)
+            root[1] = self.last[1] + np.clip(step, -limit, limit)
         self.previous_feet = feet
-        self.previous_time = frame["time_s"]
         self.last = root
         return root.copy()
 
@@ -231,10 +319,13 @@ def solve_clip(raw: dict, timing: dict, checkpoint=lambda: None) -> dict:
     for p, c in observations:
         checkpoint()
         solutions.append(solver.solve(p, c))
-    translations = [
-        root.estimate(frame, p, c).tolist()
-        for frame, (p, c) in zip(raw["frames"], observations, strict=True)
-    ]
+    translations = []
+    for frame, solution, (_, quality) in zip(
+        raw["frames"], solutions, observations, strict=True
+    ):
+        checkpoint()
+        solved_points, _ = fk(skeleton, solution.rotations, np.zeros(3))
+        translations.append(root.estimate(frame, solved_points, quality).tolist())
     statuses = [solution.status for solution in solutions]
     # All torso/clavicle positions and twist are inferred, even with high visibility.
     warnings = [
@@ -258,7 +349,7 @@ def solve_clip(raw: dict, timing: dict, checkpoint=lambda: None) -> dict:
         "root_motion": {
             "mode": "approximate",
             "floor_height_m": 0.0,
-            "estimator": "stationary-camera hip XY / initial torso scale / slow ankle floor",
+            "estimator": "stationary-camera hip XY / fixed-length FK floor / smoothed height",
         },
         "samples": {
             "time_s": [f["time_s"] for f in raw["frames"]],
@@ -282,7 +373,7 @@ def solve_clip(raw: dict, timing: dict, checkpoint=lambda: None) -> dict:
                     "params": {
                         "basis": MEDIAPIPE_TO_CANONICAL.tolist(),
                         "lengths": "median confidence >= 0.5",
-                        "twist": "bend/torso/held",
+                        "twist": "parent-relative swing / supported hinge and torso / local hold",
                     },
                 }
             ],

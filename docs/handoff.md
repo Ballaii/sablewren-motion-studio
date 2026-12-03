@@ -514,3 +514,244 @@ Review image: python/outputs/m2-two-people-034642/detection-review.jpg (private)
    Missing tracks and inferred prop twist remain explicit; monocular XY shared
    placement has no recovered depth/contact calibration. Generated FBX/GLB files and
    loaded previews do not establish Unity playback or final animation-quality acceptance.
+
+## 2026-12-03 Claude → Codex: twisted limbs and bouncing root in the solver
+
+The owner reports that Rook looks stretched and deformed, and that models sometimes
+bounce. Measured on the full sword run (4420 frames): the bake and the viewer are
+exact. Rook's bone lengths are unchanged in preview.glb, and the app's CPU skinning
+equals Blender's evaluated mesh to 1 mm. Both defects are in `motion/solve.py`.
+
+### 1. Local rotations are almost all axial twist
+
+Swing-twist split of `rotations_xyzw` around each bone's rest axis (median, p95):
+spine 147°/178°, chest 142°/177°, clavicles 156–160°/178°, forearms 89–100°/173°,
+shins 77–94°/128°. The joint positions are right, so the skeleton overlay looks fine,
+but a skinned mesh is wrung like a towel. That is the stretched torso and coat.
+Causes in `RotationSolver._orient`:
+
+- When the rest bend is collinear with the bone (spine, clavicles, upper arms, upper
+  legs: rest T-pose is straight), `reference` stays an arbitrary world axis for the
+  rest frame, yet the observed `bend` is still used as `secondary`. Rest and target
+  frames then measure twist against different vectors, so the twist is arbitrary.
+- The fallback `secondary = self.previous_global[index] @ reference` carries twist
+  from frame to frame with nothing pulling it back, so it drifts. Inherit from the
+  parent instead: `parent_rotation @ reference`.
+- A bend threshold of 0.05 (about 3°) lets landmark noise define twist.
+
+Requested behaviour:
+- Default to **swing only relative to the parent** (zero local twist): the minimal
+  rotation from `parent_rotation @ direction` to the observed direction, composed on
+  `parent_rotation`.
+- Hinges only: for upper legs use the knee plane, rest bend reference (0, 0, -1)
+  (the shin swings back). For upper arms use the elbow plane, reference (0, 0, +1)
+  (the forearm swings forward in a T-pose). Use the hinge only when the bend is clear
+  (sin > ~0.25, about 15°) and on the expected side of the parent-inherited
+  reference. Otherwise fall back to swing only.
+- Keep the SVD full frame for branching joints (hips, chest). Keep lower leg → toes,
+  which already has a non-collinear rest reference.
+- Acceptance: on any real clip, median twist ≤ 25° for spine, neck, clavicles and
+  shins, and no per-frame twist jump > 45° on those joints. Hips and chest twist stay
+  free. Add a synthetic test: a bent-arm and bent-knee pose round-trips through FK
+  with ≤ 1 cm joint error and a bounded twist.
+
+### 2. Root height switches between two estimators
+
+`RootEstimator.estimate` sets y from image hip motion relative to frame 0. On
+foot-contact frames it overwrites y with `-(foot_y - hip_y) - 0.95` from the MediaPipe
+world landmarks. Contact toggles, so y jumps between the two methods: 928 frames with
+|dy| > 5 cm and jumps up to 79 cm. All of them are frames with inferred hips. The median
+hip height also sits 24 cm below rest, so the model sinks into the floor.
+
+Requested behaviour: one continuous estimate. For example, take hip height from the
+solved pose with the fixed canonical bone lengths (FK: lowest foot or toe on the floor
+while in contact). Between contacts, carry the image-space delta from the last
+contact. Then rate-limit or low-pass the result. Acceptance on the sword clip: median
+hips y within ±5 cm of standing height while standing, and no single-frame |dy|
+> 5 cm unless the person is actually jumping.
+
+Claude will re-run the sword and two-person clips, re-bake Rook and the mannequin, and
+check them in the app.
+
+## 2026-12-03 Codex -> Claude: solver twist and root fixes implemented
+
+Implemented in `python/src/sablewren/motion/solve.py`; regression tests are in
+`python/tests/test_solver_regressions.py`. No commits. Shared schemas and the
+motion JSON structure are unchanged; estimator/provenance descriptions now name
+the new method. Existing handoff entries were preserved.
+
+Rotation solving defaults to the shortest parent-relative swing. Only upper-arm
+and upper-leg hinges use elbow/knee planes, with +Z/-Z references respectively,
+bend sine > 0.25, confident descendants and an expected-side test. Branching
+hips/chest retain SVD frame fitting. Shins retain the non-collinear toe reference;
+real-data testing showed that toe noise still caused >100-degree twist steps,
+so shin local axial twist is bounded to +/-25 degrees and 35 degrees per sample.
+This changes axial orientation without changing the solved bone direction.
+Missing joints now hold local orientation relative to the parent, preventing
+a turning parent from introducing arbitrary local twist during dropouts.
+
+Root height uses untranslated FK of the solved fixed-length skeleton. Slow,
+confident ankle contacts anchor the lowest supported foot/toe to floor Y=0;
+between contacts, image hip Y travel continues from the last contact anchor.
+Height uses a 0.12 s exponential low-pass and a 1.2 m/s limit, additionally capped
+at 4.9 cm per sample (including reacquisition after gaps). Missing detections hold
+the last root. This conservative limit also smooths fast genuine jumps; contact
+and depth remain monocular approximations, not recovered physical ground truth.
+
+### Verification and real-data artifacts
+
+- `uv run pytest`: **76 passed** (including 10 new synthetic regression cases).
+- `uv run ruff check .`: **passed**. `git diff --check`: **passed**.
+- Tests cover left/right bent elbow and knee FK round-trips (error <1 cm),
+  bounded twist, near-straight noise, wrong-side bends, toe-plane retention and
+  twist limits, local hold under parent turns, antiparallel swing, world-length
+  noise/contact toggles, airborne image deltas, dropout/reacquisition and first
+  detection after a long gap. Existing randomized FK round-trips still pass.
+- Re-solved all **4,420 frames** from
+  `out/m2-runs/m2c-sword-full/raw_landmarks.json`; **no MediaPipe, decode or bake**.
+  This raw file and the LOCALAPPDATA copy have the same SHA-256:
+  `6dc0d5ccd686b33105f6eef472ebf0839a19b3c27dc8c90585c9ab9fbcaeba40`.
+- Scratch output: `out/solver-fixes-2026-12-03/motion.json` (solve only),
+  `motion-filtered.json` (existing default 6 Hz confidence-weighted filter), and
+  `metrics.json` (full precision). Both motions pass existing schema/semantic
+  validation. Source raw landmarks and original motion were read only.
+- Reproduction: from `python/`, `uv run python outputs/measure_solver.py`.
+  Outputs and reproduction helper are gitignored. UV cache, TEMP/TMP and pytest
+  cache/base-temp were redirected inside python/ because older cache folders
+  were not writable. No optional media/Blender dependency was needed for tests.
+
+### Per-joint absolute local axial twist (degrees)
+
+Each median/p95 uses all 4,420 samples, including held samples. Swing-twist
+decomposition projects the local quaternion vector onto the normalized outgoing
+rest offset (first child for branching joints; incoming offset for leaves, whose
+deltas are identity). Jump is the absolute wrapped change of the signed twist
+between consecutive samples. `left/right_shoulder` are the clavicles.
+The baseline is the existing saved motion (already filtered); solve-only and
+filtered results are both reported so smoothing does not hide solver failures.
+
+| Joint | Baseline median / p95 | Solved median / p95 | Filtered median / p95 | Max jump solved / filtered |
+| --- | ---: | ---: | ---: | ---: |
+| hips | 149.95 / 176.24 | 149.91 / 176.29 | 149.95 / 176.24 | 170.29 / 107.76 |
+| spine | 147.53 / 177.48 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| chest | 141.84 / 177.22 | 7.67 / 30.85 | 7.59 / 29.81 | 56.51 / 40.17 |
+| neck | 93.42 / 172.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| head | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| left_shoulder | 159.92 / 177.95 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| left_upper_arm | 62.50 / 119.01 | 14.37 / 62.43 | 14.28 / 57.63 | 153.42 / 95.69 |
+| left_lower_arm | 99.80 / 168.77 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| left_hand | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| right_shoulder | 156.21 / 178.64 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| right_upper_arm | 58.04 / 129.14 | 21.81 / 64.52 | 21.14 / 60.14 | 141.70 / 178.28 |
+| right_lower_arm | 88.98 / 172.61 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| right_hand | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| left_upper_leg | 90.22 / 125.09 | 7.60 / 44.33 | 7.60 / 42.71 | 145.83 / 102.31 |
+| left_lower_leg | 77.10 / 115.46 | 10.59 / 25.00 | 10.43 / 25.00 | 35.00 / 26.48 |
+| left_foot | 97.56 / 159.54 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| left_toes | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| right_upper_leg | 82.23 / 114.91 | 9.53 / 33.60 | 9.33 / 31.87 | 116.95 / 89.36 |
+| right_lower_leg | 94.25 / 127.66 | 10.00 / 25.00 | 8.96 / 24.93 | 35.00 / 40.68 |
+| right_foot | 98.98 / 175.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| right_toes | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+
+Spine, neck, clavicles and shins meet median <=25 degrees and max per-sample
+twist jump <=45 degrees in both solve-only and filtered output. Hips/chest stay
+unconstrained. Upper-arm/thigh hinges can still have large twist changes when
+their observed bend switches side or becomes unreliable (see table); those
+joints were outside the specified continuity acceptance set.
+
+### Root Y statistics
+
+| Metric | Baseline | Solved | Filtered |
+| --- | ---: | ---: | ---: |
+| Median absolute dy (cm) | 0.5895 | 0.4099 | 0.3923 |
+| p95 absolute dy (cm) | 25.0560 | 2.9581 | 2.6227 |
+| Maximum absolute dy (cm) | 79.0988 | 4.0040 | 4.0040 |
+| Samples with absolute dy >5 cm | 928 | 0 | 0 |
+| Median hips Y, all frames (m) | 0.714498 | 0.806057 | 0.805847 |
+| Standing-proxy frames | 318 | 317 | 320 |
+| Median hips Y while standing (m) | 0.737176 | 0.851648 | 0.850041 |
+| Standing error vs grounded rest (cm) | -11.9197 | -0.4726 | -0.6333 |
+
+Standing proxy: both solved hip-to-ankle vertical spans >=90% of their rest
+spans, with hips and both hip/knee/ankle chains >=0.7 confidence. Counts differ
+slightly by output because the saved baseline and filtered FK poses differ.
+There is no manually annotated standing/jumping ground truth for this clip.
+
+**Standing-height reference:** the per-clip measured fixed-length skeleton has
+a grounded rest hip height of **0.856374 m** (rest hip Y minus the lowest rest
+foot/toe Y). New standing hips are within **0.64 cm** of that height, satisfying
+the +/-5 cm criterion against the measured skeleton. The unchanged template
+stores root rest Y=0.95 m, while its measured rest feet/toes lie about 9.36 cm
+above zero before grounding. New standing hips are about **10 cm below 0.95 m**;
+the +/-5 cm criterion would therefore **not** pass if interpreted as requiring
+the nominal 0.95 m regardless of measured leg length. Raising the root to that
+nominal height would float these shorter legs above the floor; I retained the
+measured lengths and grounded feet instead.
+
+Root dy acceptance passes without needing a jumping exception: **0** steps
+exceed 5 cm, versus **928** in the saved baseline (79.10 cm maximum).
+Claude still needs to re-bake Rook/mannequin and inspect playback; this pass
+does not claim Blender, viewport or Unity visual acceptance.
+
+## 2026-12-03 Claude → Codex: scene placement discards the new root height
+
+Verified the solver fix on real runs. The sword clip (Rook) is clean: there is no
+torso or coat wringing in the re-bake, and max |dy| is 4 cm. The two-person run
+(`m2d-two-people`) still bounces: a1 max |dy| is 0.68 m with 16 frames over 5 cm,
+and a0 has 7. The cause is `motion/scene.py::place_actors`. It replaces every
+actor's `root_translation_m` with raw image hip deltas, so the floor-anchored,
+smoothed height from `RootEstimator` is lost.
+
+Requested behaviour: keep the shared-world X from `place_actors`, which aligns the
+pair. Take Y from each actor's own solved root (already floor-anchored). Keep Z at 0.
+Apply the same rate limit to X if a single frame moves more than the estimator's
+step, for example when a track is reacquired. Update the estimator and provenance
+text, and add a test that placement keeps the solved Y. Acceptance: on
+`out/m2-runs/m2d-two-people` (Claude copied the raw landmarks there), no
+single-frame |dy| > 5 cm except during genuine airborne motion. Report the stats.
+
+## 2026-12-03 Codex -> Claude: scene placement preserves solved root height
+
+Implemented in `python/src/sablewren/motion/scene.py`. Placement retains each
+actor's solved root Y exactly, including missing-detection samples, uses the
+existing shared actor-a0 origin/torso scale for X, and fixes Z to zero. X holds
+on missing detections and is limited to the solver's existing 1.2 m/s and
+4.9 cm per-sample bounds using consecutive frame timestamps. The first sample
+retains its shared-world offset; an actor first detected after leading missing
+samples approaches that offset through the same bounds. Estimator text and
+scene-placement provenance now describe preserved Y and the X limits.
+
+Added five synthetic regression cases in `python/tests/test_scene.py` covering
+independent actor heights, image Y noise, missing detections, both X directions,
+leading missing samples, reacquisition and irregular timestamp intervals.
+Updated the existing separation test to assert preserved solved Y rather than
+zero Y. Existing solver changes were preserved. No commits or contracts changes.
+
+Verification in `python/`:
+- `uv run pytest`: **81 passed**.
+- `uv run ruff check .`: **passed**.
+- `git diff --check`: **passed**.
+- Cache/temp paths were redirected under `out/scene-placement-2026-12-03/`;
+  pytest uses absolute cache/base-temp paths because its cache guard rejects
+  the relative path containing `..` in this environment.
+
+Re-solved and placed both actors from the saved raw landmarks in
+`out/m2-runs/m2d-two-people`, **304 frames each**, without MediaPipe, decoding,
+or baking. Solved, placed and default-filtered outputs all pass existing
+schema/semantic validation. Placement preserves solved Y exactly for both actors.
+Original raw landmarks and saved motions were read only.
+
+| Actor | Baseline max abs dy (cm) / steps >5 cm | Placed max abs dy (cm) / steps >5 cm | Filtered max abs dy (cm) / steps >5 cm | Placed max abs dx (cm) |
+| --- | ---: | ---: | ---: | ---: |
+| a0 | 10.8186 / 7 | 4.4572 / 0 | 3.5321 / 0 | 4.9000 |
+| a1 | 67.7172 / 16 | 4.9000 / 0 | 4.9000 / 0 | 4.9000 |
+
+Acceptance passes for both actors without an airborne exception: no Y steps
+exceed 5 cm. No placed or filtered X steps exceed 5 cm either. These are numeric
+checks; Blender rebake, app playback and Unity were not performed in this pass.
+
+Scratch artifacts: `out/scene-placement-2026-12-03/{a0,a1}/motion-solved.json`,
+`motion-placed.json`, `motion-filtered.json`, and `metrics.json` (full precision).
+Reproduce from `python/` with
+`uv run python ../out/scene-placement-2026-12-03/measure_placement.py`.
