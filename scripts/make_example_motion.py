@@ -41,11 +41,12 @@ def main():
         u = f / (n - 1)
         angle = -math.pi / 2 * u
         row = [[0.0, 0.0, 0.0, 1.0] for _ in joints]
-        row[arm] = [0.0, 0.0, math.sin(angle / 2), math.cos(angle / 2)]
+        # Round so libm differences across platforms cannot change the fixture bytes.
+        row[arm] = [0.0, 0.0, round(math.sin(angle / 2), 12), round(math.cos(angle / 2), 12)]
         times.append(round(f / FPS, 6))
         frames.append(f)
         rots.append(row)
-        roots.append([0.0, 0.0, 1.0 * u])
+        roots.append([0.0, 0.0, round(u, 12)])
         conf.append([1.0] * len(joints))
         status.append(["observed"] * len(joints))
     motion = {
@@ -64,7 +65,8 @@ def main():
                        "tracker": {"name": "synthetic", "version": "1", "model_sha256": "none"},
                        "solver_version": "synthetic", "calibration_id": None, "processing": []},
     }
-    OUT.write_text(json.dumps(motion, separators=(",", ":")), encoding="utf-8")
+    OUT.write_text(json.dumps(motion, separators=(",", ":")) + "
+", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)} ({n} frames)")
 
 
