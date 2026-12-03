@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Turn an ordinary video into game-ready animation clips.</b><br/>
-  Local motion capture for Windows: film a take, solve it, cut clips, drop the FBX into Unity.
+  Local motion capture for Windows: film a take, solve it, cut clips, drop the FBX into Unity.<br/>
+  To aid indie devs staging their animations.
 </p>
 
 <p align="center">
