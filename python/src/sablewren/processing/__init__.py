@@ -11,7 +11,6 @@ def filter_motion(motion: dict, cutoff_hz: float = 6.0, checkpoint=lambda: None)
         raise ValueError("cutoff_hz must be positive")
     samples = motion["samples"]
     quaternions = np.array(samples["rotations_xyzw"])
-    roots = np.array(samples["root_translation_m"])
     confidence = np.array(samples["confidence"])
     times = samples["time_s"]
     for index in range(1, len(times)):
@@ -25,15 +24,14 @@ def filter_motion(motion: dict, cutoff_hz: float = 6.0, checkpoint=lambda: None)
             previous
             * Rotation.from_rotvec((previous.inv() * current).as_rotvec() * weights[:, None])
         ).as_quat()
-        roots[index] = roots[index - 1] + alpha * (roots[index] - roots[index - 1])
     samples["rotations_xyzw"] = continuous_quaternions(quaternions).tolist()
-    samples["root_translation_m"] = roots.tolist()
     motion["provenance"]["processing"].append(
         {
             "stage": "filter",
             "params": {
                 "method": "confidence-weighted causal quaternion SLERP",
                 "cutoff_hz": cutoff_hz,
+                "root_translation": "preserved; RootEstimator owns travel and floor smoothing",
             },
         }
     )

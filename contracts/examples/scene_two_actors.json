@@ -1,0 +1,31 @@
+{
+  "schema_version": "scene/1.0",
+  "actors": [
+    {
+      "actor_id": "a0",
+      "motion": "a0/motion.json",
+      "rig": "C:/rigs/actor0.fbx",
+      "exports": {
+        "animation_fbx": "exports/a0/animation.fbx",
+        "character_fbx": "exports/a0/character.fbx"
+      }
+    },
+    {
+      "actor_id": "a1",
+      "motion": "a1/motion.json",
+      "rig": "C:/rigs/actor1.fbx",
+      "exports": {
+        "animation_fbx": "exports/a1/animation.fbx",
+        "character_fbx": "exports/a1/character.fbx"
+      }
+    }
+  ],
+  "props": [
+    {
+      "prop_id": "prop0",
+      "actor_id": "a0",
+      "fbx": "exports/prop0.fbx"
+    }
+  ],
+  "preview_glb": "exports/preview.glb"
+}

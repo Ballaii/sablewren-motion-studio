@@ -5,8 +5,29 @@ using System.Windows.Data;
 using Microsoft.Win32;
 using Sablewren.Core.Settings;
 namespace Sablewren.Desktop.Services;
-public sealed class DesktopServices
+public interface IDesktopServices
 {
+    AppSettings LoadSettings();
+    void SaveSettings(AppSettings settings);
+    string? PickProject();
+    string? SaveProject(string name);
+    string? PickVideo();
+    string? PickRig();
+    MessageBoxResult AskSave();
+    void Open(string path);
+    void EditSettings(AppSettings settings);
+}
+public sealed class DesktopServices : IDesktopServices
+{
+    public AppSettings LoadSettings() => AppSettings.Load();
+    public void SaveSettings(AppSettings settings) => settings.Save();
+    public string? PickProject() => Pick("Sablewren project|*.sablewren");
+    public string? SaveProject(string name)
+    {
+        var dialog = new SaveFileDialog { Filter = "Sablewren project|*.sablewren", DefaultExt = ".sablewren", FileName = name };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+    public MessageBoxResult AskSave() => MessageBox.Show(Application.Current.MainWindow, "Save changes to this project?", "Sablewren", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
     public string? PickVideo() => Pick("Video|*.mp4;*.mov;*.avi;*.mkv|All files|*.*");
     public string? PickRig() => Pick("FBX rig|*.fbx|All files|*.*");
     private static string? Pick(string filter)

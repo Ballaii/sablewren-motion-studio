@@ -1,37 +1,140 @@
-<Window x:Class="Sablewren.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vp="clr-namespace:Sablewren.Desktop.Viewport" xmlns:tl="clr-namespace:Sablewren.Desktop.Timeline" Title="Sablewren Animation Studio" Width="1440" Height="900" MinWidth="1100" MinHeight="650">
-  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8">
-      <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-      <Button Content="Open output" Command="{Binding OpenOutputCommand}"/>
-      <Button Content="Settings" Command="{Binding SettingsCommand}"/>
-    </StackPanel>
-    <Expander Grid.Row="4" VerticalAlignment="Bottom" Header="Log" Foreground="{DynamicResource Brush.Text}" Margin="8" IsExpanded="True">
-      <ListBox ItemsSource="{Binding Log.Entries}" Height="160" ScrollViewer.HorizontalScrollBarVisibility="Auto">
-        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}" FontFamily="Consolas" FontSize="11"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><DataTrigger Binding="{Binding Level}" Value="warning"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding Level}" Value="error"><Setter Property="Foreground" Value="{DynamicResource Brush.Error}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></DataTemplate></ListBox.ItemTemplate>
-      </ListBox>
-    </Expander>
-    <StackPanel Grid.Row="3" Margin="12,0,12,8">
-      <TextBlock Text="decode  ›  track  ›  solve  ›  filter  ›  write  ›  bake  ›  export" Foreground="{DynamicResource Brush.TextMuted}"/>
-      <TextBlock Text="{Binding Job.Stage}" Margin="0,4"/><ProgressBar Value="{Binding Job.Progress}" Maximum="1" Height="6" Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.Panel}"/>
-    </StackPanel>
-    <tl:TimelineControl Grid.Row="2" DataContext="{Binding Playback}"/>
-    <Grid Grid.Row="1" Margin="8"><Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="380"/></Grid.ColumnDefinitions>
+<Window x:Class="Sablewren.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vp="clr-namespace:Sablewren.Desktop.Viewport" xmlns:tl="clr-namespace:Sablewren.Desktop.Timeline" Title="{Binding WindowTitle}" Icon="Assets/sablewren.ico" Width="1440" Height="900" MinWidth="1100" MinHeight="650">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+    <Style x:Key="ShellComboBox" TargetType="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource Brush.Panel}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.PanelBorder}"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Panel}"/>
+        <Setter Property="Padding" Value="8,5"/>
+        <Style.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource Brush.PanelBorder}"/></Trigger></Style.Triggers>
+      </Style></Setter.Value></Setter>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <ToggleButton Focusable="False" BorderBrush="{TemplateBinding BorderBrush}" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+              <Border x:Name="Box" Background="{DynamicResource Brush.Panel}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="8,4">
+                <DockPanel><TextBlock DockPanel.Dock="Right" Text="&#x25BE;" Foreground="{DynamicResource Brush.TextMuted}"/><ContentPresenter/></DockPanel>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></ToggleButton.Template>
+            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" HorizontalAlignment="Left"/>
+          </ToggleButton>
+          <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+            <Border Background="{DynamicResource Brush.Panel}" BorderBrush="{DynamicResource Brush.PanelBorder}" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+              <ScrollViewer MaxHeight="240"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+
+  <Window.InputBindings>
+    <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}"/>
+    <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveAsCommand}"/>
+    <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenProjectCommand}"/>
+    <KeyBinding Key="N" Modifiers="Control" Command="{Binding NewProjectCommand}"/>
+    <KeyBinding Key="I" Command="{Binding Playback.SetInCommand}"/>
+    <KeyBinding Key="O" Command="{Binding Playback.SetOutCommand}"/>
+  </Window.InputBindings>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="12,8">
+      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+        <Image Source="Assets/sablewren.png" Height="28" Margin="0,0,10,0"/>
+        <TextBlock Text="Sablewren Animation Studio" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,24,0"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEdit}">
+        <Button Content="New" Command="{Binding NewProjectCommand}"/>
+        <Button Content="Open" Command="{Binding OpenProjectCommand}"/>
+        <Button Content="Save" Command="{Binding SaveCommand}" ToolTip="Save (Ctrl+S). Right-click for Save As (Ctrl+Shift+S).">
+          <Button.ContextMenu><ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"><MenuItem Header="Save As&#x2026;" Command="{Binding SaveAsCommand}"/></ContextMenu></Button.ContextMenu>
+        </Button>
+        <Button Content="Open exports folder" Command="{Binding OpenOutputCommand}"/>
+        <Button Content="Settings" Command="{Binding SettingsCommand}"/>
+      </StackPanel>
+    </DockPanel>
+    <Grid Grid.Row="1" Margin="12,0,12,8">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="360"/></Grid.ColumnDefinitions>
       <Border Style="{DynamicResource Panel}" Margin="0,0,8,0">
-        <StackPanel><TextBlock Text="SOURCE" Style="{DynamicResource Text.Section}" Margin="0,0,0,8"/>
-          <TextBlock Text="Source video" Style="{DynamicResource Text.Label}"/><TextBox Text="{Binding Job.SourcePath, UpdateSourceTrigger=PropertyChanged}"/><Button Content="Choose video…" Command="{Binding PickVideoCommand}"/>
-          <TextBlock Text="Rig FBX" Style="{DynamicResource Text.Label}" Margin="0,12,0,0"/><TextBox Text="{Binding Job.RigPath, UpdateSourceTrigger=PropertyChanged}"/><Button Content="Choose rig…" Command="{Binding PickRigCommand}"/>
-          <TextBlock Text="Trim in (source PTS seconds)" Style="{DynamicResource Text.Label}" Margin="0,12,0,0"/><TextBox Text="{Binding Job.TrimStart, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-          <TextBlock Text="Trim out (blank = source end)" Style="{DynamicResource Text.Label}"/><TextBox Text="{Binding Job.TrimEnd, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-          <Button Content="Run" Style="{DynamicResource Button.Primary}" Command="{Binding RunCommand}"/>
-        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+          <StackPanel IsEnabled="{Binding CanEdit}">
+            <TextBlock Text="SOURCE" Style="{DynamicResource Text.Section}" Margin="0,0,0,8"/>
+            <TextBlock Text="{Binding Job.SourceName}" ToolTip="{Binding Job.SourcePath}" TextTrimming="CharacterEllipsis"/>
+            <Button Content="Choose video&#x2026;" Command="{Binding PickVideoCommand}"/>
+            <TextBlock Text="{Binding TrimText}" TextWrapping="Wrap" Margin="0,8,0,0" Style="{DynamicResource Text.Label}"/>
+            <Button Content="Clear trim" Command="{Binding ClearSourceTrimCommand}" />
+            <TextBlock Text="PEOPLE AND RIGS" Style="{DynamicResource Text.Section}" Margin="0,16,0,8"/>
+            <ComboBox Style="{StaticResource ShellComboBox}" ItemsSource="{Binding Job.PeopleChoices}" SelectedItem="{Binding Job.MaxPeople}"/>
+            <TextBlock Text="Actor 1" Style="{DynamicResource Text.Label}" Margin="0,12,0,4"/>
+            <TextBlock Text="{Binding Job.RigName}" ToolTip="{Binding Job.RigPath}" TextTrimming="CharacterEllipsis"/>
+            <ComboBox Style="{StaticResource ShellComboBox}" ItemsSource="{Binding KnownRigs}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedRig}" ToolTip="{Binding Job.RigPath}" Margin="0,4,0,0"/>
+            <Button Content="Browse rig&#x2026;" Command="{Binding PickRigCommand}"/>
+            <TextBlock Text="{Binding Job.RigError}" Foreground="{DynamicResource Brush.Error}" TextWrapping="Wrap"/>
+            <StackPanel Visibility="{Binding Job.HasSecondActor, Converter={StaticResource BoolToVisibility}}">
+              <TextBlock Text="Actor 2" Style="{DynamicResource Text.Label}" Margin="0,12,0,4"/>
+              <TextBlock Text="{Binding Job.Actor2RigName}" ToolTip="{Binding Job.Actor2RigPath}" TextTrimming="CharacterEllipsis"/>
+              <ComboBox Style="{StaticResource ShellComboBox}" ItemsSource="{Binding KnownRigs}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedActor2Rig}" ToolTip="{Binding Job.Actor2RigPath}" Margin="0,4,0,0"/>
+              <Button Content="Browse rig&#x2026;" Command="{Binding PickActor2RigCommand}"/>
+              <TextBlock Text="{Binding Job.Actor2RigError}" Foreground="{DynamicResource Brush.Error}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <CheckBox Content="Object in hands" IsChecked="{Binding Job.ObjectEnabled}" Margin="0,16,0,8"/>
+            <StackPanel Visibility="{Binding Job.ObjectEnabled, Converter={StaticResource BoolToVisibility}}">
+              <TextBlock Text="Grip" Style="{DynamicResource Text.Label}"/>
+              <ComboBox Style="{StaticResource ShellComboBox}" ItemsSource="{Binding Job.GripChoices}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Job.PropGrip}"/>
+              <TextBlock Text="Length (meters)" Style="{DynamicResource Text.Label}" Margin="0,8,0,0"/><TextBox Text="{Binding Job.PropLengthM, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+              <TextBlock Text="Object actor" Style="{DynamicResource Text.Label}" Margin="0,8,0,0"/><ComboBox Style="{StaticResource ShellComboBox}" ItemsSource="{Binding Job.ActorChoices}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Job.PropActorId}"/>
+            </StackPanel>
+          </StackPanel>
+          <Button Content="Solve and bake" Style="{DynamicResource Button.Primary}" Command="{Binding RunCommand}" Margin="0,20,0,8"/>
+          <TextBlock Text="{Binding Job.Stage}" Style="{DynamicResource Text.Label}"/>
+          <ProgressBar Value="{Binding Job.Progress}" Maximum="1" Height="6" Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.Panel}" Margin="0,8"/>
+          <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+        </StackPanel></ScrollViewer>
       </Border>
       <vp:SkeletonViewport x:Name="Preview" Grid.Column="1"/>
-      <Border Grid.Column="2" Margin="8,0,0,0" Style="{DynamicResource Panel}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <TextBlock Text="SOURCE VIDEO" Style="{DynamicResource Text.Section}" Margin="0,4"/>
-        <Border Grid.Row="1" Background="{DynamicResource Brush.Viewport}"><MediaElement x:Name="SourcePlayer" Source="{Binding SourceVideo}" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform" MediaOpened="VideoOpened" MediaFailed="VideoFailed"/></Border>
-        <DockPanel Grid.Row="2" Margin="0,12,0,4"><Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshRunsCommand}"/><TextBlock Text="RUN HISTORY" Style="{DynamicResource Text.Section}" VerticalAlignment="Center"/></DockPanel>
-        <ListBox Grid.Row="3" ItemsSource="{Binding History.Runs}" SelectedItem="{Binding History.SelectedRun}" ><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" ToolTip="{Binding Manifest.JobId}" TextWrapping="Wrap"/></DataTemplate></ListBox.ItemTemplate></ListBox>
-      </Grid></Border>
+      <Border Grid.Column="2" Margin="8,0,0,0" Style="{DynamicResource Panel}">
+        <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Text="SOURCE VIDEO" Style="{DynamicResource Text.Section}" Margin="0,0,0,8"/>
+          <Border Grid.Row="1" Background="{DynamicResource Brush.Viewport}"><MediaElement x:Name="SourcePlayer" Source="{Binding SourceVideo}" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform" MediaOpened="VideoOpened" MediaFailed="VideoFailed"/></Border>
+          <StackPanel Grid.Row="2" Margin="0,16,0,8">
+            <TextBlock Text="ANIMATION CLIPS" Style="{DynamicResource Text.Section}" Margin="0,0,0,8"/>
+            <TextBlock Text="Solve first, then cut clips with In / Out on the timeline." TextWrapping="Wrap">
+              <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Label}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasResult}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+            <StackPanel IsEnabled="{Binding CanEdit}" Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{Binding Playback.RangeText}" Style="{DynamicResource Text.Label}"/>
+            <TextBox Text="{Binding ClipName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Name for a new clip or selected clip rename" GotKeyboardFocus="ClipNameFocused" PreviewMouseLeftButtonDown="ClipNameMouseDown"/>
+            <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEdit}"><Button Content="Add clip" Command="{Binding AddClipCommand}"/><Button Content="Export clips" Command="{Binding ExportClipsCommand}"/></StackPanel>
+            </StackPanel>
+            <TextBlock Text="{Binding ClipExportStatus}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+          </StackPanel>
+          <ListBox Grid.Row="3" ItemsSource="{Binding Clips}" SelectedItem="{Binding SelectedClip}" Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding CanEdit}" HorizontalContentAlignment="Stretch">
+            <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="0,4">
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/><TextBlock Text="{Binding RangeText}" Style="{DynamicResource Text.Label}"/>
+              <StackPanel Orientation="Horizontal">
+                <Button Content="Jump" Command="{Binding DataContext.JumpToClipCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                <Button Content="Rename" Command="{Binding DataContext.RenameClipCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="Apply the name from the text field above"/>
+                <Button Content="Delete" Command="{Binding DataContext.DeleteClipCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+              </StackPanel>
+            </StackPanel></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
     </Grid>
+    <tl:TimelineControl Grid.Row="2" DataContext="{Binding Playback}"/>
+    <Expander Grid.Row="3" Header="Log" Foreground="{DynamicResource Brush.Text}" Margin="12,4,12,8" IsExpanded="False">
+      <ListBox ItemsSource="{Binding Log.Entries}" Height="150" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}" FontFamily="Consolas" FontSize="11"/></DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+    </Expander>
   </Grid>
 </Window>

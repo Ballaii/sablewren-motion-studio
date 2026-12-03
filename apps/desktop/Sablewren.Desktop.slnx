@@ -3,4 +3,5 @@
   <Project Path="src/Sablewren.Desktop/Sablewren.Desktop.csproj" />
   <Project Path="tests/Sablewren.Core.Tests/Sablewren.Core.Tests.csproj" />
   <Project Path="tests/Sablewren.FakeWorker/Sablewren.FakeWorker.csproj" />
+  <Project Path="tests/Sablewren.Desktop.Tests/Sablewren.Desktop.Tests.csproj" />
 </Solution>

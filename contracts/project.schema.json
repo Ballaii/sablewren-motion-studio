@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ballaii/sablewren-motion-studio/contracts/project.schema.json",
+  "title": "Sablewren project/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "max_people",
+    "actor_rigs",
+    "prop",
+    "clips"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "project/1"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_path": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/absolute_path"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trim_start_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "trim_end_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "max_people": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "actor_rigs": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/absolute_path"
+      }
+    },
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "from_hands"
+          ],
+          "default": "off"
+        },
+        "grip": {
+          "enum": [
+            "auto",
+            "two_hand",
+            "right_hand",
+            "left_hand"
+          ],
+          "default": "auto"
+        },
+        "length_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.9
+        },
+        "actor_id": {
+          "enum": [
+            "a0",
+            "a1"
+          ],
+          "default": "a0"
+        }
+      }
+    },
+    "run_dir": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/absolute_path"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "start_s",
+          "end_s"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "start_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    }
+  },
+  "description": "Absolute paths. Semantic validation also requires trim_end_s > trim_start_s, clip end_s > start_s, and case-insensitive unique clip names.",
+  "$defs": {
+    "absolute_path": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\]+\\\\[^\\\\]+|/)"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "max_people": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "actor_rigs": {
+            "maxItems": 1
+          },
+          "prop": {
+            "properties": {
+              "actor_id": {
+                "const": "a0"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

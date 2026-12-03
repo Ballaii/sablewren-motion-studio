@@ -35,7 +35,10 @@ public sealed class LocalWorkerTests(ITestOutputHelper output)
         output.WriteLine(directory); Assert.True(result.Succeeded, string.Join("\n", result.ProtocolIssues.Concat(result.StandardError)));
         Assert.Equal("completed", events[^1].Type);
         var manifest = RunManifest.Load(Path.Combine(directory, "manifest.json"));
-        Assert.Equal(6, manifest.Artifacts.Length);
+        Assert.Contains(manifest.Artifacts, a => a.Kind == "scene");
+        Assert.Contains(manifest.Artifacts, a => a.Kind == "preview_glb");
+        Assert.Contains(manifest.Artifacts, a => a.Path == "exports/animation.fbx");
+        Assert.Contains(manifest.Artifacts, a => a.Path == "exports/character.fbx");
         foreach (var artifact in manifest.Artifacts)
         {
             var artifactPath = RunManifest.ArtifactPath(Path.Combine(directory, "manifest.json"), artifact);

@@ -51,3 +51,33 @@ def export_bvh(path, armature):
     except (AttributeError, RuntimeError):
         return False
     return True
+
+
+def export_object_fbx(path, obj):
+    """A single animated object (prop) as its own FBX."""
+    _select_only([obj])
+    bpy.ops.export_scene.fbx(filepath=str(path), object_types={"MESH", "EMPTY"}, **FBX_COMMON)
+
+
+def export_preview_glb(path):
+    """Everything in the scene as one GLB for the desktop viewer.
+
+    One scene-wide animation (all actors and props baked together), skins, embedded
+    textures, Y-up (glTF axes equal the canonical axes).
+    """
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.export_scene.gltf(
+        filepath=str(path),
+        export_format="GLB",
+        export_yup=True,
+        export_skins=True,
+        export_animations=True,
+        export_animation_mode="SCENE",
+        export_anim_scene_split_object=False,  # one clip for every actor and prop
+        export_anim_slide_to_zero=True,  # frame 1 -> t = 0, same clock as motion.json
+        export_force_sampling=True,
+        export_frame_range=True,
+        export_apply=False,
+        export_image_format="AUTO",
+        use_selection=False,
+    )

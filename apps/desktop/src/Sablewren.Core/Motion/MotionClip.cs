@@ -47,6 +47,28 @@ public sealed class MotionClip
                 s.Status[i].Any(status => status is not ("observed" or "inferred" or "held" or "missing")))
                 throw new InvalidDataException("Invalid motion sample.");
         }
+        if (d.Actor is { } actor && (actor.ActorId is not ("a0" or "a1") || actor.TrackId < 0))
+            throw new InvalidDataException("Invalid motion actor.");
+        if (d.Props is { } props)
+        {
+            if (props.Select(p => p.PropId).Distinct().Count() != props.Length)
+                throw new InvalidDataException("Duplicate motion prop.");
+            foreach (var prop in props)
+            {
+                var p = prop.Samples;
+                if (string.IsNullOrWhiteSpace(prop.PropId) || string.IsNullOrWhiteSpace(prop.Kind) ||
+                    prop.Grip is not ("auto" or "two_hand" or "right_hand" or "left_hand") ||
+                    !double.IsFinite(prop.LengthM) || prop.LengthM <= 0 || p.TranslationM.Length != n ||
+                    p.RotationXyzw.Length != n || p.Confidence.Length != n || p.Status.Length != n ||
+                    p.TranslationM.Any(v => !VectorValid(v, 3)) || p.RotationXyzw.Any(q => !QuaternionValid(q)) ||
+                    p.Confidence.Any(c => !double.IsFinite(c) || c < 0 || c > 1) ||
+                    p.Status.Any(status => status is not ("observed" or "inferred" or "held" or "missing")))
+                    throw new InvalidDataException("Invalid prop samples.");
+                for (var i = 1; i < n; i++)
+                    if (p.RotationXyzw[i].Zip(p.RotationXyzw[i - 1], (a, b) => a * b).Sum() < -1e-12)
+                        throw new InvalidDataException("Prop quaternion sign discontinuity.");
+            }
+        }
     }
     public static Vector3 Vector(double[] v) => new((float)v[0], (float)v[1], (float)v[2]);
     public static Quaternion Rotation(double[] q) => Quaternion.Normalize(new((float)q[0], (float)q[1], (float)q[2], (float)q[3]));

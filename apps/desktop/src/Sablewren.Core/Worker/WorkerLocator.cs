@@ -18,11 +18,15 @@ public static class WorkerLocator
         throw new DirectoryNotFoundException("Select the Sablewren repository in Settings.");
     }
     public static WorkerCommand Locate(AppSettings settings, string jobPath)
+        => LocateCommand(settings, ["run", "--job", Path.GetFullPath(jobPath)]);
+    public static WorkerCommand LocateClipExport(AppSettings settings, string runPath, string clipsPath)
+        => LocateCommand(settings, ["export-clips", "--run", Path.GetFullPath(runPath), "--clips", Path.GetFullPath(clipsPath)]);
+    private static WorkerCommand LocateCommand(AppSettings settings, string[] arguments)
     {
         var python = Path.Combine(FindRepository(settings.RepoPath), "python");
         var worker = string.IsNullOrWhiteSpace(settings.WorkerPath) ? Path.Combine(python, ".venv", "Scripts", "sablewren-worker.exe") : settings.WorkerPath;
-        if (File.Exists(worker)) return new(Path.GetFullPath(worker), ["run", "--job", Path.GetFullPath(jobPath)], python);
+        if (File.Exists(worker)) return new(Path.GetFullPath(worker), arguments, python);
         if (!string.IsNullOrWhiteSpace(settings.WorkerPath)) throw new FileNotFoundException("Configured worker not found.", worker);
-        return new("uv", ["run", "sablewren-worker", "run", "--job", Path.GetFullPath(jobPath)], python);
+        return new("uv", ["run", "sablewren-worker", .. arguments], python);
     }
 }
