@@ -7,7 +7,7 @@ public sealed record AppSettings
     public string? RepoPath { get; set; }
     public string? WorkerPath { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
-    public string? BlenderPath { get; set; } = File.Exists(DefaultBlender) ? DefaultBlender : null;
+    public string? BlenderPath { get; set; } = FindDefaultBlender(@"C:\Program Files\Blender Foundation");
     public string? ModelPath { get; set; }
     public string? DefaultRig { get; set; }
     public void ApplyRepositoryDefaults(string repository)
@@ -25,6 +25,16 @@ public sealed record AppSettings
     public void RememberRig(string path) => RecentRigs = new[] { Path.GetFullPath(path) }.Concat(RecentRigs).ToArray();
     public double ExportFps { get; set; } = 30;
     public const string DefaultBlender = @"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe";
+    internal static string? FindDefaultBlender(string root)
+    {
+        if (!Directory.Exists(root)) return null;
+        return Directory.EnumerateDirectories(root, "Blender 5.*")
+            .Select(directory => new { Path = Path.Combine(directory, "blender.exe"), Version = Version.TryParse(System.IO.Path.GetFileName(directory)["Blender ".Length..], out var version) ? version : null })
+            .Where(candidate => candidate.Version?.Major == 5 && File.Exists(candidate.Path))
+            .OrderByDescending(candidate => candidate.Version)
+            .Select(candidate => candidate.Path)
+            .FirstOrDefault();
+    }
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sablewren");
     public static string DefaultPath => Path.Combine(DataDirectory, "settings.json");
     public static string RunsDirectory => Path.Combine(DataDirectory, "runs");

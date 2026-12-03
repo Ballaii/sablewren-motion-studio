@@ -883,3 +883,29 @@ automatic approval review rejected the command to relocate generated outputs,
 stating only "blocked by policy". Required `uv run pytest` passed all 97 tests
 with workspace cache/temp paths; `git diff --check` passed.
 Live UI/scaling and real export were not re-tested.
+
+## 2026-12-03 Codex -> Claude: portable worker lookup
+
+Core now resolves repositories in this order: valid configured RepoPath;
+worker/ beside the desktop executable when it contains contracts/ (also used
+when configured RepoPath is stale); then, only when RepoPath is blank, the
+existing current-directory and application-directory parent searches.
+Invalid configured RepoPath still throws when no bundled worker exists.
+
+Worker command order: configured WorkerPath (missing explicit executable still
+throws), python/.venv/Scripts/sablewren-worker.exe, bundled
+python/runtime/python.exe -m sablewren.worker.cli, then uv run sablewren-worker.
+Working directory remains python/; run and export-clips arguments are preserved.
+Default Blender selection now picks the newest installed numeric Blender 5.x
+version under C:\Program Files\Blender Foundation. DefaultBlender remains
+unchanged, and loaded BlenderPath values are preserved even when missing.
+
+Validation: dotnet build apps/desktop -warnaserror -p:NuGetAudit=false passed
+with zero warnings/errors; dotnet test apps/desktop -p:NuGetAudit=false passed
+48 tests (41 Core, 7 shell), with one optional real Blender test skipped.
+Both used NUGET_PACKAGES=C:\Users\balla\.nuget\packages; the initial plain
+build failed because sandbox network access blocked NuGet restore.
+Required uv run pytest in python/ passed all 97 tests using workspace cache/temp
+paths. Added nine portable lookup/settings cases; git diff --check passed.
+No packaging/, blender/, Viewport/, Timeline/ or Themes/ changes by Codex;
+no commit. Portable zip execution itself was not tested in this pass.

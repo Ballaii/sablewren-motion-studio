@@ -75,8 +75,15 @@ flowchart LR
 
 ## Get started
 
-You need Windows, [uv](https://docs.astral.sh/uv/), [.NET 10](https://dotnet.microsoft.com/)
-and [Blender 5.x](https://www.blender.org/).
+**Download and run.** Get `Sablewren-1.0-win-x64.zip` from the
+[latest release](https://github.com/Ballaii/sablewren-motion-studio/releases/latest), unzip it
+and double-click `Sablewren.Desktop.exe`. The only other thing you need is
+[Blender 5.x](https://www.blender.org/); Sablewren finds it in Program Files by itself.
+For a character, download Y Bot from [Mixamo](https://www.mixamo.com/) as FBX in T-pose,
+or rig your own model there.
+
+**Build from source.** You need Windows, [uv](https://docs.astral.sh/uv/),
+[.NET 10](https://dotnet.microsoft.com/) and [Blender 5.x](https://www.blender.org/).
 
 ```powershell
 git clone https://github.com/Ballaii/sablewren-motion-studio.git
@@ -88,8 +95,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\publish.ps1
 ```
 
 That installs the app for your user and puts a **Sablewren Animation Studio** shortcut
-on your desktop. For a character, download Y Bot from [Mixamo](https://www.mixamo.com/) as
-FBX in T-pose, or rig your own model there.
+on your desktop. `packaging\windows\build_portable.ps1` builds the portable zip.
 
 ## Good to know
 
@@ -109,5 +115,5 @@ How the pieces fit together, the data contracts and the coordinate conventions a
 
 MIT, except `blender/`, which is GPL-3.0-or-later as Blender requires for scripts that
 use its API (it runs as a separate process). Third-party models and media are not
-included. MediaPipe models are downloaded at setup; check their licences before
-commercial use. Details: [docs/licensing.md](docs/licensing.md).
+included. The portable zip bundles Python, the worker's packages and the MediaPipe pose
+model (Apache-2.0), each under its own licence. Details: [docs/licensing.md](docs/licensing.md).
