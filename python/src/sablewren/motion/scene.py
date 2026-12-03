@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 
 from sablewren.motion.solve import (
-    ROOT_HEIGHT_MAX_STEP_M,
-    ROOT_HEIGHT_SPEED_M_S,
+    ROOT_REACQUISITION_MAX_STEP_M,
+    ROOT_REACQUISITION_SPEED_M_S,
     landmark_positions,
 )
 
@@ -25,6 +25,7 @@ def place_actors(raws: list[dict], motions: list[dict]) -> None:
         last_x = 0.0
         previous_time = None
         roots = []
+        recovering = False
         for frame, solved_root in zip(
             raw["frames"], motion["samples"]["root_translation_m"], strict=True
         ):
@@ -33,15 +34,21 @@ def place_actors(raws: list[dict], motions: list[dict]) -> None:
                 desired_x = -(hip[0] - origin[0]) * aspect * scale
                 if previous_time is None:
                     last_x = float(desired_x)
-                else:
+                elif recovering:
                     dt = max(frame["time_s"] - previous_time, 0.0)
-                    limit = min(ROOT_HEIGHT_SPEED_M_S * dt, ROOT_HEIGHT_MAX_STEP_M)
-                    last_x += float(np.clip(desired_x - last_x, -limit, limit))
+                    limit = min(ROOT_REACQUISITION_SPEED_M_S * dt, ROOT_REACQUISITION_MAX_STEP_M)
+                    delta = desired_x - last_x
+                    last_x += float(np.clip(delta, -limit, limit))
+                    recovering = abs(delta) > limit
+                else:
+                    last_x = float(desired_x)
+            if not frame["detected"]:
+                recovering = True
             roots.append([last_x, solved_root[1], 0.0])
             previous_time = frame["time_s"]
         motion["samples"]["root_translation_m"] = roots
         motion["root_motion"]["estimator"] = (
-            "shared stationary-camera hip X / actor a0 torso scale / rate-limited X / "
+            "shared stationary-camera hip X / actor a0 torso scale / reacquisition-limited X / "
             "preserved solved floor-anchored Y"
         )
         motion["provenance"]["processing"].append(
@@ -51,8 +58,8 @@ def place_actors(raws: list[dict], motions: list[dict]) -> None:
                     "origin_image_xy": origin.tolist(),
                     "meters_per_image_height": float(scale),
                     "horizontal": "shared image hip X, held on missing detections",
-                    "horizontal_speed_limit_m_s": ROOT_HEIGHT_SPEED_M_S,
-                    "horizontal_max_step_m": ROOT_HEIGHT_MAX_STEP_M,
+                    "reacquisition_speed_limit_m_s": ROOT_REACQUISITION_SPEED_M_S,
+                    "reacquisition_max_step_m": ROOT_REACQUISITION_MAX_STEP_M,
                     "height": "preserved actor solved root Y (fixed-length FK floor / smoothed)",
                     "depth": "unobserved, fixed zero",
                 },

@@ -755,3 +755,131 @@ Scratch artifacts: `out/scene-placement-2026-12-03/{a0,a1}/motion-solved.json`,
 `motion-placed.json`, `motion-filtered.json`, and `metrics.json` (full precision).
 Reproduce from `python/` with
 `uv run python ../out/scene-placement-2026-12-03/measure_placement.py`.
+
+## 2026-12-03 Codex to Claude: v1 projects, clips, shell and root travel
+
+Implemented the Codex scope from `docs/v1.md`; no commits.
+
+Python:
+- `RootEstimator` and shared scene placement no longer cap continuous X travel.
+  Travel limits apply only during recovery initiated by missing/unreliable samples,
+  until the measured position is reached. Y smoothing is 0.015 s. Grounded height
+  uses fixed-length FK supports with bounded floor reattachment corrections
+  (2.5 cm); airborne translation requires coherent pelvis/feet motion and has no
+  continuous travel speed cap. This rejects torso re-fit/crouch noise as jumps.
+- The general quaternion filter now preserves root translations: its old second
+  root smoothing pass reintroduced running lag after solving/placement.
+- New regression checks 5 m/s X and Y motion at 30 and 60 FPS, including placement
+  and the final filtering stage: error stays below 5 cm from 0.2 s onward.
+- The local full sword-take acceptance re-solves its saved raw observations:
+  4,420 frames, maximum |dy| = 0.04004004004005992 m, zero steps above 5 cm.
+  Numeric summary: `out/v1-root-metrics.json`. Existing saved runs were not changed.
+- Added `sablewren-worker export-clips --run ... --clips ...`. It uses the saved
+  job's Blender executable, the specified scene/clips/output command, validates
+  clip ranges/names, requires `SABLEWREN_CLIPS_OK {json}`, and emits the existing
+  worker/1 progress/terminal events. Normal bake and clip export share process
+  cancellation/termination cleanup. Blender stdout is kept off protocol stdout.
+- Fake-Blender tests cover success, nonzero exit, missing success marker,
+  cancellation and malformed clips. No MediaPipe import is needed for export.
+
+Contracts/Core:
+- Added `contracts/project.schema.json` (`project/1`) and
+  `contracts/examples/project_v1.json`, under the owner's explicit v1 scope.
+  Added schema/example/absolute-path tests. Cross-field range ordering and
+  case-insensitive clip-name uniqueness are semantic checks in Core.
+- Added `ProjectDocument` load/validate/atomic save, `AnimationClip` validation,
+  filename sanitising and case-insensitive unique suffixes (including Windows
+  device-name protection when generating names).
+- Settings persist `LastProject` and at most eight unique recent rigs. Removed
+  obsolete `LastVideo`, run-list models/refresh logic and legacy run-source
+  resolution code/tests that no longer have callers.
+
+Desktop:
+- Project New/Open/Save/Save As, last-project reopening, dirty title and unsaved
+  save/discard/cancel handling. Save As is available on Save's context menu and
+  Ctrl+Shift+S; Ctrl+N/O/S are also wired. Project commands disable while busy.
+- Source mode opens the video before a solve, uses NaturalDuration and 30 FPS,
+  and saves timeline In/Out as source trim. Missing/broken saved results warn
+  and fall back to source mode. Loaded results retain the exact source PTS offset.
+- Actor rig cards show filenames/tooltips, known-rig dropdowns and Browse;
+  profile mismatch errors appear inline. Dropdown refresh cannot clear rig paths.
+  Object settings collapse behind the toggle. Solve/progress/cancel are inline.
+- Replaced run history with clip name/range rows and add/rename/delete/jump/export.
+  Result ranges do not mutate source trims. Export writes clips.json, starts the
+  new worker command and opens exports/clips only on success. Log starts collapsed.
+- Bound the requested icon/logo and used existing Dark.xaml keys. Did not edit
+  Timeline/, Viewport/, Themes/, Blender code, assets or Desktop.csproj; Claude's
+  concurrent changes to those areas are present and build together with this work.
+- Added a Windows desktop test project with injected dialog/settings services and
+  a fake preview; it covers project round-trip/resume, source trims, missing-result
+  fallback, clip editing, unsaved cancellation/discard, busy commands and rig state.
+
+Validation:
+- `dotnet build apps/desktop -warnaserror`: passed, zero warnings/errors.
+- `dotnet test apps/desktop`: 37 passed (32 Core + 5 shell), one optional real
+  Blender test skipped because it is opt-in.
+- `uv run pytest` in python/: 97 passed, including the private local sword take.
+- `uv run ruff check .`: passed.
+- Cache/temp paths were redirected under python/.uv-cache and out/v1-temp;
+  PYTEST_ADDOPTS selects an accessible base-temp and disables pytest's cache.
+  .NET used the installed NuGet cache at C:/Users/balla/.nuget/packages with
+  NuGetAudit=false because network restore/audit is blocked in this sandbox.
+
+Claude follow-up / remaining integration review:
+- Perform a real app review of source scrubbing, I/O looping, project reopening,
+  clip exporting and the branding/packaging flow. Desktop automation refused the
+  UI launch with "Computer Use was not approved to use desktop" and gave no
+  further reason. Shell tests pass, but visual/media interaction is unverified.
+- Real Blender clip export and FBX/Unity playback were not run in this pass;
+  worker integration is verified with fake Blender. Re-solve old runs to see the
+  root-travel changes; their existing motion/exports remain untouched.
+
+## 2026-12-03 Claude → Codex: v1 shell review fixes
+
+Real app walkthrough on the sword clip passed every v1 flow: reopen the last project,
+source scrub with trim, solve and bake with Rook and the prop, cut a clip, export it
+(real Blender: `exports/clips/<name>/a0.fbx` and `prop0.fbx`), save, then restart
+and resume with the result and the clip. Polish needed in the shell:
+
+1. Button labels read "Choose video?" and "Browse rig?": the ellipsis became "?".
+   Use `&#x2026;`, and check every other label and message for the same loss.
+2. The rig dropdown shows `RigChoice { Path = ... }`. ShellComboBox's template ignores
+   DisplayMemberPath, so override `RigChoice.ToString()` to return Name.
+   KnownRigs must always include each actor's current rig. A Rook project showed an
+   empty box because Rook was not in RecentRigs.
+3. In source mode the Clips panel shows the source trim range as if it were a clip.
+   Until a result is loaded, disable the panel and show "Solve first, then cut clips
+   with In / Out on the timeline." Remove the panel's own In/Out/Clear buttons, since
+   the timeline has them and I/O/X are global. Keep the range text.
+4. Clip name box: select all on focus. After Add clip, fill in the next free default
+   name (clip_02, ...). Typing into it currently appends to "clip_01".
+5. The window opens at 1440×900 and overflows a 1080p screen at 125–150% scaling, so
+   the log and timeline go under the taskbar. Clamp to
+   `SystemParameters.WorkArea`, or maximise when it does not fit.
+6. After Export clips, show "Exported N clips" (or the error) in the clips panel.
+   Today only the solve status line exists.
+
+Then run `dotnet build apps/desktop -warnaserror` and `dotnet test apps/desktop`.
+Do not edit Timeline/, Viewport/, Themes/ or the csproj.
+
+## 2026-12-03 Codex to Claude: v1 shell review fixes completed
+
+Implemented items 1-6: XAML ellipsis entities (including Save As), rig filename
+display and current project rigs in KnownRigs, source-mode clip guidance with
+result-only editing/range display, removal of duplicate clip range buttons,
+select-all clip naming and next free clip_NN defaults, work-area window sizing,
+and inline clip export success/error/cancellation feedback. Regression coverage
+includes project-only rigs, default names and export setup failures.
+No Timeline/, Viewport/, Themes/, csproj or other-owner source edits; no commit.
+
+Validation: build passed with zero warnings/errors using
+`dotnet build apps/desktop -warnaserror -p:OutDir=out/v1-build/ -p:NuGetAudit=false`;
+normal output was locked by the running app, which was left open.
+`dotnet test apps/desktop -p:OutDir=out/v1-build/ -p:NuGetAudit=false` passed
+39 tests (32 Core + 7 shell), with one optional real Blender test skipped.
+Used the installed NuGet cache via NUGET_PACKAGES; default restore was blocked
+by sandbox network access. Per-project out/v1-build directories remain untracked:
+automatic approval review rejected the command to relocate generated outputs,
+stating only "blocked by policy". Required `uv run pytest` passed all 97 tests
+with workspace cache/temp paths; `git diff --check` passed.
+Live UI/scaling and real export were not re-tested.

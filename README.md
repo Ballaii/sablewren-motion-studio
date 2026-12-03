@@ -4,7 +4,8 @@ Local-first monocular motion capture for game animation: ordinary video (and lat
 webcam take) → body landmarks → canonical skeleton → retarget onto a rigged humanoid →
 FBX for Unity Humanoid.
 
-> **Status: phase 1 technical proof.** Nothing here claims production-quality animation.
+> **Status: v1.0.** Video in, trimmed Unity-ready FBX clips out. Nothing here claims
+> production-quality animation.
 > Monocular capture has depth, twist, occlusion and root-drift ambiguity; root travel is
 > labelled *approximate* everywhere it appears.
 
@@ -24,6 +25,8 @@ white observed, amber inferred, orange held, red missing. Magenta = prop solved 
   own animated object that stays in the rig's grip.
 - **Your own characters.** Retarget onto the bundled mannequin or any Mixamo-style FBX
   (for example a Meshy character rigged in Mixamo); one rig per actor.
+- **Cut clips from one take.** Mark In/Out on the timeline, name the clip, and export
+  each clip as its own FBX per actor and prop. Projects save the whole session.
 - **Preview before Unity.** The desktop app plays the solved skeletons and the
   Blender-baked characters (CPU-skinned `preview.glb`) side by side with the source video.
 
@@ -50,15 +53,21 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["Pick a video"] --> B["Choose people (1 or 2)<br/>and a rig per actor"]
-    B --> C{"Holding a prop?"}
-    C -- yes --> D["Prop: from hands<br/>grip + length"]
-    C -- no --> E["Run"]
+    P["Open or create a project<br/>(*.sablewren, reopens on start)"] --> A["Choose a video<br/>trim with In / Out on the timeline"]
+    A --> B["People (1 or 2)<br/>a rig per actor"]
+    B --> C{"Object in hands?"}
+    C -- yes --> D["Grip + length"]
+    C -- no --> E["Solve and bake"]
     D --> E
-    E --> F["Worker streams progress<br/>(NDJSON, cancellable)"]
-    F --> G["Preview: skeleton · model · both<br/>synced with the source video"]
-    G --> H["Open exports folder<br/>drop FBX into Unity"]
+    E --> G["Preview: skeleton · model · both<br/>synced with the source video"]
+    G --> K["Cut clips: In / Out → Add clip"]
+    K --> H["Export clips<br/>one FBX per actor and prop"]
+    H --> U["Drop into Unity"]
 ```
+
+Keys: <kbd>Space</kbd> play, <kbd>←</kbd>/<kbd>→</kbd> step, <kbd>I</kbd>/<kbd>O</kbd> set
+In/Out, <kbd>X</kbd> clear the range, <kbd>M</kbd> skeleton/model view,
+<kbd>Ctrl</kbd>+<kbd>S</kbd> save project.
 
 ### Two actors and a prop, one world
 
@@ -117,10 +126,17 @@ Regenerate the README GIFs from your own runs:
 uv run --no-project --with pillow --with numpy python scripts/render_skeleton_gif.py <run>/a0/motion.json <run>/a1/motion.json --out docs/media/two_actors.gif --start 2 --end 8
 ```
 
-Desktop app:
+Desktop app, from source:
 
 ```powershell
 dotnet run --project apps/desktop/src/Sablewren.Desktop
+```
+
+Install it for your user with a desktop shortcut (the worker keeps running from this
+checkout):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\publish.ps1
 ```
 
 Full run instructions live in [python/README.md](python/README.md) and [blender/README.md](blender/README.md).

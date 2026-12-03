@@ -138,21 +138,7 @@ def bake(job: dict, events: Events, cancelled: threading.Event) -> list[dict]:
         stderr=sys.stderr,
         creationflags=creationflags,
     )
-    try:
-        while process.poll() is None:
-            checkpoint(cancelled)
-            cancelled.wait(0.05)
-        checkpoint(cancelled)
-        if process.returncode:
-            raise BlenderError(process.returncode)
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+    wait_for_blender(process, cancelled)
     events.progress("bake", 1)
     events.progress("export", 1)
     if job.get("max_people", 1) == 1:
@@ -185,6 +171,24 @@ def bake(job: dict, events: Events, cancelled: threading.Event) -> list[dict]:
             artifact["actor_id"] = "a0"
         artifacts.append(artifact)
     return artifacts
+
+
+def wait_for_blender(process: subprocess.Popen, cancelled: threading.Event) -> None:
+    try:
+        while process.poll() is None:
+            checkpoint(cancelled)
+            cancelled.wait(0.05)
+        checkpoint(cancelled)
+        if process.returncode:
+            raise BlenderError(process.returncode)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 @dataclass
@@ -376,6 +380,93 @@ def run_job(job: dict, runtime: Runtime) -> int:
         return 1
 
 
+def export_clips(run: Path, clips_path: Path, runtime: Runtime) -> int:
+    events, cancelled = runtime.events, runtime.cancelled
+    events.emit("started", {"worker_version": __version__})
+    try:
+        checkpoint(cancelled)
+        job = json.loads((run / "job.json").read_text(encoding="utf-8-sig"))
+        clips = json.loads(clips_path.read_text(encoding="utf-8-sig"))
+        validate_clips(clips)
+        if not (run / "scene.json").is_file():
+            raise ValueError("Run has no scene.json")
+        executable = job.get("blender_path") or os.environ.get("SABLEWREN_BLENDER")
+        if not executable:
+            raise ValueError("Configure Blender before exporting clips")
+        command = [
+            executable, "--background", "--factory-startup", "--python-exit-code", "1",
+            "--python", str(REPOSITORY / "blender/sablewren_blender/cli.py"), "--",
+            "--scene", str((run / "scene.json").resolve()),
+            "--clips", str(clips_path.resolve()), "--out", str((run / "exports").resolve()),
+        ]
+        events.progress("export", 0)
+        result = run_clip_blender(command, cancelled)
+        events.progress("export", 1)
+        report_path = run / "exports/clips/clips_report.json"
+        events.emit("completed", {"manifest_path": str(report_path.resolve()), "clips": result})
+        return 0
+    except Cancelled:
+        events.emit("cancelled", {})
+        return 2
+    except Exception as error:  # noqa: BLE001 - protocol boundary
+        data = {"code": "CLIP_EXPORT_ERROR", "message": str(error), "recoverable": False}
+        if isinstance(error, BlenderError):
+            data["blender_exit_code"] = error.returncode
+        events.emit("error", data)
+        return 1
+
+
+def validate_clips(document: dict) -> None:
+    import math
+    import re
+
+    clips = document.get("clips")
+    if not isinstance(clips, list) or not clips:
+        raise ValueError("At least one clip is required")
+    names = set()
+    for clip in clips:
+        name = clip.get("name", "")
+        start, end = clip.get("start_s"), clip.get("end_s")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError("Clip names must use A-Z, a-z, 0-9, underscore or hyphen")
+        if name.casefold() in names:
+            raise ValueError("Clip names must be unique")
+        names.add(name.casefold())
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+               for v in (start, end)) or start < 0 or end <= start:
+            raise ValueError("Invalid clip range")
+
+
+def run_clip_blender(command: list[str], cancelled: threading.Event) -> dict:
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=sys.stderr,
+        text=True, encoding="utf-8", errors="replace",
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+    )
+    success_lines = []
+
+    def read_output():
+        for line in process.stdout:
+            if line.startswith("SABLEWREN_CLIPS_OK "):
+                success_lines.append(line.removeprefix("SABLEWREN_CLIPS_OK "))
+            else:
+                sys.stderr.write(line)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+    try:
+        wait_for_blender(process, cancelled)
+    finally:
+        reader.join()
+        process.stdout.close()
+    if len(success_lines) != 1:
+        raise ValueError("Blender did not report SABLEWREN_CLIPS_OK")
+    result = json.loads(success_lines[0])
+    if not isinstance(result, dict):
+        raise ValueError("Invalid Blender clips success report")
+    return result
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -384,7 +475,21 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--job", type=Path, required=True)
+    export = sub.add_parser("export-clips")
+    export.add_argument("--run", type=Path, required=True)
+    export.add_argument("--clips", type=Path, required=True)
     arguments = parser.parse_args()
+    if arguments.command == "export-clips":
+        cancelled = threading.Event()
+        threading.Thread(target=listen_for_cancel, args=(sys.stdin, cancelled), daemon=True).start()
+        job_id = "unknown"
+        try:
+            job_path = arguments.run / "job.json"
+            job_id = json.loads(job_path.read_text(encoding="utf-8-sig"))["job_id"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return export_clips(arguments.run, arguments.clips,
+                            Runtime(Events(job_id, sys.stdout), cancelled))
     try:
         job = load_job(arguments.job)
     except (OSError, ValueError, TypeError) as error:

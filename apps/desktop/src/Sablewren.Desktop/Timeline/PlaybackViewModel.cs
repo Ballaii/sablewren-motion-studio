@@ -23,6 +23,47 @@ public partial class PlaybackViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool loop = true;
     [ObservableProperty] private double speed = 1;
 
+    // In/Out range: the source trim before a solve, a clip range after. Playback loops inside it.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRange), nameof(RangeText), nameof(RangeStart))]
+    private double? inPoint;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRange), nameof(RangeText), nameof(RangeEnd))]
+    private double? outPoint;
+
+    public bool HasRange => InPoint is not null || OutPoint is not null;
+    public double RangeStart => InPoint ?? 0;
+    public double RangeEnd => OutPoint ?? Duration;
+    public string RangeText => HasRange
+        ? $"{Format(RangeStart)} to {Format(RangeEnd)} ({RangeEnd - RangeStart:0.0#} s)"
+        : "No range";
+
+    /// <summary>Sets both ends at once (ordered, clamped to the clip) and jumps to the start.</summary>
+    public void SetRange(double start, double end)
+    {
+        var limit = Math.Max(0, Duration);
+        InPoint = Math.Clamp(Math.Min(start, end), 0, limit);
+        OutPoint = Math.Clamp(Math.Max(start, end), 0, limit);
+        CurrentTime = InPoint.Value;
+    }
+
+    [RelayCommand]
+    private void SetIn()
+    {
+        InPoint = CurrentTime;
+        if (OutPoint is { } o && o <= CurrentTime) OutPoint = null;
+    }
+
+    [RelayCommand]
+    private void SetOut()
+    {
+        OutPoint = CurrentTime;
+        if (InPoint is { } i && i >= CurrentTime) InPoint = null;
+    }
+
+    [RelayCommand] private void ClearRange() { InPoint = null; OutPoint = null; }
+
     private double frameRate = 30;
 
     /// <summary>Clip frame rate; non-positive or non-finite values fall back to 30.</summary>
@@ -59,6 +100,8 @@ public partial class PlaybackViewModel : ObservableObject, IDisposable
     partial void OnDurationChanged(double value)
     {
         CurrentTime = Math.Clamp(CurrentTime, 0, Math.Max(0, value));
+        OnPropertyChanged(nameof(RangeEnd));
+        OnPropertyChanged(nameof(RangeText));
         OnPropertyChanged(nameof(FrameCount));
         OnPropertyChanged(nameof(TimeText));
         OnPropertyChanged(nameof(FrameText));
@@ -85,7 +128,7 @@ public partial class PlaybackViewModel : ObservableObject, IDisposable
     private void Play()
     {
         if (Duration <= 0) return;
-        if (CurrentTime >= Duration) CurrentTime = 0;
+        if (CurrentTime >= RangeEnd || CurrentTime < RangeStart) CurrentTime = RangeStart;
         IsPlaying = true;
     }
 
@@ -111,8 +154,9 @@ public partial class PlaybackViewModel : ObservableObject, IDisposable
         CurrentTime = Math.Max(0, (CurrentFrame - 1) / FrameRate);
     }
 
-    [RelayCommand] private void GoToStart() { Pause(); CurrentTime = 0; }
-    [RelayCommand] private void GoToEnd() { Pause(); CurrentTime = Duration; }
+    // With a range: first press goes to the range edge, second to the clip edge.
+    [RelayCommand] private void GoToStart() { Pause(); CurrentTime = HasRange && CurrentTime > RangeStart ? RangeStart : 0; }
+    [RelayCommand] private void GoToEnd() { Pause(); CurrentTime = HasRange && CurrentTime < RangeEnd ? RangeEnd : Duration; }
 
     [RelayCommand]
     private void CycleSpeed()
@@ -126,10 +170,12 @@ public partial class PlaybackViewModel : ObservableObject, IDisposable
         var now = clock.Elapsed.TotalSeconds;
         var next = CurrentTime + (now - lastTick) * Speed;
         lastTick = now;
-        if (next >= Duration)
+        var start = RangeStart;
+        var end = RangeEnd;
+        if (next >= end)
         {
-            if (Loop && Duration > 0) next %= Duration;
-            else { next = Duration; Pause(); }
+            if (Loop && end > start) next = start + (next - start) % (end - start);
+            else { next = end; Pause(); }
         }
         CurrentTime = next;
     }

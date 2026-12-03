@@ -49,7 +49,7 @@ public sealed class MotionTests
         var path = Path.Combine(directory, "settings.json");
         try
         {
-            var settings = new AppSettings { RepoPath = @"D:\repo with spaces", WorkerPath = "worker", BlenderPath = null, ModelPath = "model", DefaultRig = "rig", LastVideo = "video", ExportFps = 60 };
+            var settings = new AppSettings { RepoPath = @"D:\repo with spaces", WorkerPath = "worker", BlenderPath = null, ModelPath = "model", DefaultRig = "rig", LastProject = "study.sablewren", ExportFps = 60 };
             settings.Save(path); Assert.Equal(settings, AppSettings.Load(path));
             (settings with { ExportFps = 30 }).Save(path); Assert.Equal(30, AppSettings.Load(path).ExportFps);
             Assert.Single(Directory.GetFiles(directory));

@@ -23,3 +23,19 @@ Earlier entries come from the planning notes ([note 05](notes/05%20-%20Developme
 | 2026-12-03 | Object mode = prop solved from the hands (grip + length), exported as its own animated FBX. | Works from body landmarks alone; no object detector needed for a first pass. |
 | 2026-12-03 | Model preview = Blender-baked `preview.glb` (one scene-wide clip from t = 0), CPU-skinned in the WPF viewport with SharpGLTF.Runtime. | The app shows exactly what Blender exports; no second retarget implementation in C#. |
 | 2026-12-03 | README media are skeleton-only GIFs rendered from `motion.json` (`scripts/render_skeleton_gif.py`). | Test footage and characters are private; skeletons are not. |
+
+## 2026-12-03 v1 scope
+
+- **v1 is the first finished version.** The app is focused on one flow: video → rigs →
+  solve and bake → preview → cut clips → export. Spec: [v1.md](v1.md).
+- **Projects instead of run history.** A `*.sablewren` project (project/1) stores the
+  source, trim, people, rigs, object settings, the result run and the clip list. The app
+  reopens the last project. The run history panel is gone.
+- **Trimming happens on the timeline.** In/Out (I, O, X) sets the source trim before a
+  solve and the clip range after one. Clips export one FBX per actor and prop through a
+  Blender `--clips` re-bake. The full take is not re-exported.
+- **Root travel follows fast motion.** Rate limits apply only when a track is
+  reacquired; continuous tracking gets light smoothing only.
+- **Raven icon** from the owner's artwork. The app is installed per user to
+  `%LOCALAPPDATA%\Programs\Sablewren` with a desktop shortcut
+  (`packaging/windows/publish.ps1`).

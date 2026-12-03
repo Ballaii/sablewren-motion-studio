@@ -128,7 +128,58 @@ def _slerp_single(qa, qb, f):
     return retarget._quat(qa).slerp(retarget._quat(qb), f)
 
 
-def run_scene(scene_path, out_dir, fps=30):
+CLIP_NAME_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+
+
+def load_clips(path):
+    """clips.json (docs/v1.md): [{name, start_s, end_s}] in result time; validated."""
+    clips = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))["clips"]
+    seen = set()
+    for clip in clips:
+        name = clip["name"]
+        if not name or set(name) - CLIP_NAME_CHARS or name in seen:
+            raise RuntimeError(f"invalid or duplicate clip name {name!r}")
+        if not 0 <= clip["start_s"] < clip["end_s"]:
+            raise RuntimeError(f"clip {name!r}: need 0 <= start_s < end_s")
+        seen.add(name)
+    return clips
+
+
+def export_clips(clips, actors, props, out, fps):
+    """One animation FBX per actor (and per prop) per clip, over the clip's frame range."""
+    scene = bpy.context.scene
+    full = (scene.frame_start, scene.frame_end)
+    report = []
+    try:
+        for clip in clips:
+            first = round(clip["start_s"] * fps) + 1
+            last = min(round(clip["end_s"] * fps) + 1, full[1])
+            if last <= first:
+                raise RuntimeError(f"clip {clip['name']!r} is outside the take")
+            scene.frame_start, scene.frame_end = first, last
+            cdir = out / "clips" / clip["name"]
+            cdir.mkdir(parents=True, exist_ok=True)
+            files = []
+            for actor, _motion, armature, _result in actors:
+                path = cdir / f"{actor['actor_id']}.fbx"
+                export.export_fbx(path, armature, include_meshes=False)
+                files.append(path.name)
+            for prop_id, obj in props:
+                path = cdir / f"{prop_id}.fbx"
+                export.export_object_fbx(path, obj)
+                files.append(path.name)
+            report.append({**clip, "frame_start": first, "frame_end": last, "files": files})
+    finally:
+        scene.frame_start, scene.frame_end = full
+    (out / "clips").mkdir(parents=True, exist_ok=True)
+    (out / "clips" / "clips_report.json").write_text(
+        json.dumps({"fps": fps, "clips": report}, indent=2), encoding="utf-8")
+    return report
+
+
+def run_scene(scene_path, out_dir, fps=30, clips=None):
+    """Bake the scene. Without clips: full-take exports + preview.glb + bake_report.json.
+    With clips: only the per-clip FBX files (and clips/clips_report.json)."""
     scene_path = pathlib.Path(scene_path)
     base = scene_path.parent
     data = json.loads(scene_path.read_text(encoding="utf-8"))
@@ -165,22 +216,29 @@ def run_scene(scene_path, out_dir, fps=30):
         report["actors"].append(result)
         actors.append((actor, motion, armature, result))
 
+    props = []
     for actor, motion, armature, result in actors:
-        aid = actor["actor_id"]
-        adir = out / aid
+        profile, _ = detect_profile(b.name for b in armature.data.bones)
+        for prop in motion.get("props") or []:
+            obj, hand = bake_prop(prop, motion, armature, profile, result["hip_scale"], fps)
+            props.append((prop["prop_id"], obj))
+            report["props"].append({"prop_id": prop["prop_id"], "actor_id": actor["actor_id"],
+                                    "hand": hand, "fbx": f"{prop['prop_id']}.fbx",
+                                    "length_m": prop.get("length_m", 0.9)})
+
+    if clips is not None:
+        report["clips"] = export_clips(clips, actors, props, out, fps)
+        return report
+
+    for actor, _motion, armature, result in actors:
+        adir = out / actor["actor_id"]
         adir.mkdir(exist_ok=True)
         export.export_fbx(adir / "animation.fbx", armature, include_meshes=False)
         export.export_fbx(adir / "character.fbx", armature, include_meshes=True)
         # BVH needs this actor's action alone on the timeline; it exports the active armature.
         result["bvh"] = export.export_bvh(adir / "animation.bvh", armature)
-        # Canonical point -> Blender world for this actor (same mapping as the root).
-        profile, _ = detect_profile(b.name for b in armature.data.bones)
-        for prop in motion.get("props") or []:
-            obj, hand = bake_prop(prop, motion, armature, profile, result["hip_scale"], fps)
-            path = out / f"{prop['prop_id']}.fbx"
-            export.export_object_fbx(path, obj)
-            report["props"].append({"prop_id": prop["prop_id"], "actor_id": aid, "hand": hand,
-                                    "fbx": path.name, "length_m": prop.get("length_m", 0.9)})
+    for prop_id, obj in props:
+        export.export_object_fbx(out / f"{prop_id}.fbx", obj)
 
     glb = out / "preview.glb"
     export.export_preview_glb(glb)

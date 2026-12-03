@@ -119,6 +119,32 @@ def main():
     check("bake report maps canonical to preview",
           set(report["canonical_to_preview"]) == {"a0", "a1"})
 
+    # Clip mode: re-bake, export only the requested sub-ranges.
+    clips = [{"name": "first_half", "start_s": 0.0, "end_s": 0.4},
+             {"name": "late-bit", "start_s": 0.4, "end_s": 0.8}]
+    (tmp / "clips.json").write_text(json.dumps({"clips": clips}), encoding="utf-8")
+    clip_out = tmp / "clip_exports"
+    clip_report = scene_mode.run_scene(tmp / "scene.json", clip_out, fps=25,
+                                       clips=scene_mode.load_clips(tmp / "clips.json"))
+    for clip in clip_report["clips"]:
+        cdir = clip_out / "clips" / clip["name"]
+        check(f"clip {clip['name']}: a0, a1, prop0 FBX",
+              all((cdir / f).exists() for f in ("a0.fbx", "a1.fbx", "prop0.fbx")))
+    first = clip_report["clips"][0]
+    check(f"clip frames 1..11 at 25 fps ({first['frame_start']}..{first['frame_end']})",
+          (first["frame_start"], first["frame_end"]) == (1, 11))
+    check("clip mode skips the full take", not (clip_out / "preview.glb").exists()
+          and not (clip_out / "a0" / "animation.fbx").exists())
+    check("clips report written", (clip_out / "clips" / "clips_report.json").exists())
+    check("full frame range restored", bpy.context.scene.frame_start == 1)
+    try:
+        bad = tmp / "bad.json"
+        bad.write_text(json.dumps({"clips": [{"name": "a b", "start_s": 0, "end_s": 1}]}))
+        scene_mode.load_clips(bad)
+        check("bad clip name rejected", False)
+    except RuntimeError:
+        check("bad clip name rejected", True)
+
     if not all(RESULTS.values()):
         raise SystemExit(1)
     print("SABLEWREN_SCENE_TESTS_OK", tmp)

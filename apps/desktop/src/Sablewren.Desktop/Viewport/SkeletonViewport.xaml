@@ -31,9 +31,9 @@
 
         <!-- Empty state -->
         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-            <TextBlock Text="No motion loaded" HorizontalAlignment="Center" FontSize="15"
+            <TextBlock Text="No animation yet" HorizontalAlignment="Center" FontSize="15"
                        Foreground="{DynamicResource Brush.Text}" />
-            <TextBlock Text="Run a job or pick one from run history to preview the solved skeleton."
+            <TextBlock Text="Choose a video, set the trim with In / Out, then Solve and bake."
                        HorizontalAlignment="Center" Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextMuted}" />
         </StackPanel>
 

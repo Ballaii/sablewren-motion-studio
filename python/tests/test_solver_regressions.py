@@ -7,7 +7,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from sablewren.motion import fk
-from sablewren.motion.solve import RootEstimator, RotationSolver, solve_clip
+from sablewren.motion.solve import RootEstimator, RotationSolver, landmark_positions, solve_clip
 
 
 def signed_twist(rotations, axis):
@@ -170,3 +170,58 @@ def test_root_first_detection_after_gap_still_respects_height_step(raw, skeleton
     points[[15, 16, 19, 20], 1] += 0.4
     root = estimator.estimate(frame, points, np.ones(21))
     assert 0 < abs(root[1]) < 0.05
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("fps", [30, 60])
+def test_continuous_five_meter_per_second_travel_has_no_running_lag(raw, axis, fps):
+    from sablewren.motion.scene import place_actors
+
+    estimator = RootEstimator(raw["source"])
+    template = raw["frames"][0]
+    points, _ = landmark_positions(template)
+    first = estimator.estimate(template, points, np.ones(21))
+    scale = estimator.scale * (estimator.aspect if axis == 0 else 1)
+    frames, roots = [], []
+    for i in range(fps + 1):
+        frame = copy.deepcopy(template)
+        frame["time_s"] = i / fps
+        image = np.array(frame["image_xyz"])
+        image[:, axis] -= (5 * frame["time_s"]) / scale
+        frame["image_xyz"] = image.tolist()
+        root = estimator.estimate(frame, points, np.ones(21))
+        if frame["time_s"] >= 0.2:
+            assert abs(root[axis] - first[axis] - 5 * frame["time_s"]) < 0.05
+        frames.append(frame)
+        roots.append(root.tolist())
+    from sablewren.processing import filter_motion
+
+    motion = {
+        "samples": {"root_translation_m": roots, "time_s": [f["time_s"] for f in frames],
+                    "rotations_xyzw": np.tile([0., 0, 0, 1], (len(frames), 21, 1)).tolist(),
+                    "confidence": np.ones((len(frames), 21)).tolist()},
+        "root_motion": {}, "provenance": {"processing": []},
+    }
+    if axis == 0:
+        raw["frames"] = frames
+        place_actors([raw], [motion])
+    filter_motion(motion)
+    for frame, root in zip(frames, motion["samples"]["root_translation_m"], strict=True):
+        if frame["time_s"] >= 0.2:
+            assert abs(root[axis] - first[axis] - 5 * frame["time_s"]) < 0.05
+
+
+
+@pytest.mark.media
+def test_sword_full_take_floor_bounce_acceptance():
+    import json
+    from pathlib import Path
+
+    directory = Path(__file__).resolve().parents[2] / "out/m2-runs/m2c-sword-full"
+    if not (directory / "raw_landmarks.json").is_file():
+        pytest.skip("Local sword take is unavailable")
+    raw = json.loads((directory / "raw_landmarks.json").read_text())
+    timing = json.loads((directory / "motion.json").read_text())["timing"]
+    motion = solve_clip(raw, timing)
+    heights = np.array(motion["samples"]["root_translation_m"])[:, 1]
+    assert np.max(np.abs(np.diff(heights))) <= 0.05

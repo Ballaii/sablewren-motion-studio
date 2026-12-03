@@ -19,9 +19,13 @@ EPSILON = 1e-8
 BEND_SINE_THRESHOLD = 0.25
 SHIN_TWIST_LIMIT_RAD = np.deg2rad(25.0)
 SHIN_TWIST_MAX_STEP_RAD = np.deg2rad(35.0)
-ROOT_HEIGHT_TIME_CONSTANT_S = 0.12
-ROOT_HEIGHT_SPEED_M_S = 1.2
-ROOT_HEIGHT_MAX_STEP_M = 0.049
+ROOT_TRAVEL_TIME_CONSTANT_S = 0.015
+FLOOR_ANCHOR_MAX_CORRECTION_M = 0.025
+FOOT_CONTACT_VERTICAL_SPEED_M_S = 0.5
+AIRBORNE_COHERENCE_RELATIVE_TOLERANCE = 0.25
+AIRBORNE_COHERENCE_TOLERANCE_M = 0.01
+ROOT_REACQUISITION_SPEED_M_S = 1.2
+ROOT_REACQUISITION_MAX_STEP_M = 0.049
 DIRECT_LANDMARK_JOINTS = frozenset(
     f"{side}_{joint}"
     for side in ("left", "right")
@@ -239,8 +243,9 @@ class RootEstimator:
         self.last = np.zeros(3)
         self.previous_feet = None
         self.previous_time = None
-        self.height_anchor = 0.0
-        self.image_anchor = 0.0
+        self.target_height = 0.0
+        self.previous_image_height = None
+        self.recovering = False
 
     def estimate(self, frame: dict, points: np.ndarray, confidence: np.ndarray) -> np.ndarray:
         first_sample = self.previous_time is None
@@ -251,6 +256,7 @@ class RootEstimator:
         self.previous_time = frame["time_s"]
         if not frame["detected"] or confidence[0] < 0.5 or confidence[3] < 0.5:
             self.previous_feet = None
+            self.recovering = True
             return self.last.copy()
         image = np.array(frame["image_xyz"])
         hip = np.mean(image[[23, 24], :2], axis=0)
@@ -258,6 +264,7 @@ class RootEstimator:
         torso_pixels = np.linalg.norm((shoulder - hip) * [self.aspect, 1])
         if torso_pixels < 0.01:
             self.previous_feet = None
+            self.recovering = True
             return self.last.copy()
         initializing = self.origin is None
         if initializing:
@@ -273,9 +280,9 @@ class RootEstimator:
         feet = image[[27, 28], :2]
         contact = np.zeros(2, dtype=bool)
         if self.previous_feet is not None:
-            speed = np.linalg.norm((feet - self.previous_feet) * [self.aspect, 1], axis=1)
+            speed = np.abs(feet[:, 1] - self.previous_feet[:, 1])
             speed = speed * self.scale / max(dt, 1e-6)
-            contact = (speed < 0.15) & (confidence[[15, 19]] >= 0.7)
+            contact = (speed < FOOT_CONTACT_VERTICAL_SPEED_M_S) & (confidence[[15, 19]] >= 0.7)
         elif initializing:
             contact = confidence[[15, 19]] >= 0.7
         image_height = root[1]
@@ -285,17 +292,51 @@ class RootEstimator:
                 for joint in ((15, 16), (19, 20))[side]
                 if confidence[joint] >= 0.7
             ]
-            self.height_anchor = -np.min(points[support, 1])
-            self.image_anchor = image_height
-        desired_height = self.height_anchor + image_height - self.image_anchor
+            floor_height = -np.min(points[support, 1])
+            if initializing and first_sample:
+                desired_height = floor_height
+            else:
+                # Correct the support-floor estimate without snapping when support changes.
+                desired_height = self.last[1] + np.clip(
+                    floor_height - self.last[1],
+                    -FLOOR_ANCHOR_MAX_CORRECTION_M, FLOOR_ANCHOR_MAX_CORRECTION_M,
+                )
+        else:
+            image_delta = (
+                image_height - self.previous_image_height
+                if self.previous_image_height is not None else 0.0
+            )
+            if self.previous_feet is not None:
+                foot_delta = -(feet[:, 1] - self.previous_feet[:, 1]) * self.scale
+                deltas = np.append(foot_delta, image_delta)
+                # Crouching or a tracker torso re-fit is not an airborne translation.
+                tolerance = max(
+                    abs(image_delta) * AIRBORNE_COHERENCE_RELATIVE_TOLERANCE,
+                    AIRBORNE_COHERENCE_TOLERANCE_M,
+                )
+                coherent = np.all(deltas * image_delta > 0) and np.all(
+                    np.abs(foot_delta - image_delta) <= tolerance
+                )
+                image_delta = np.sign(image_delta) * np.min(np.abs(deltas)) if coherent else 0.0
+            desired_height = self.target_height + image_delta
+        self.target_height = desired_height
+        recovering_height = False
         if initializing and first_sample:
             root[1] = desired_height
         else:
             step = (desired_height - self.last[1]) * -np.expm1(
-                -max(dt, 0.0) / ROOT_HEIGHT_TIME_CONSTANT_S
+                -max(dt, 0.0) / ROOT_TRAVEL_TIME_CONSTANT_S
             )
-            limit = min(ROOT_HEIGHT_SPEED_M_S * max(dt, 0.0), ROOT_HEIGHT_MAX_STEP_M)
-            root[1] = self.last[1] + np.clip(step, -limit, limit)
+            limit = min(ROOT_REACQUISITION_SPEED_M_S * max(dt, 0.0), ROOT_REACQUISITION_MAX_STEP_M)
+            recovering_height = abs(step) > limit
+            root[1] = self.last[1] + (np.clip(step, -limit, limit) if self.recovering else step)
+        if not initializing and self.recovering:
+            limit = min(ROOT_REACQUISITION_SPEED_M_S * max(dt, 0.0), ROOT_REACQUISITION_MAX_STEP_M)
+            delta = root[0] - self.last[0]
+            root[0] = self.last[0] + np.clip(delta, -limit, limit)
+            if abs(delta) <= limit and not recovering_height:
+                self.recovering = False
+        self.previous_image_height = image_height
         self.previous_feet = feet
         self.last = root
         return root.copy()

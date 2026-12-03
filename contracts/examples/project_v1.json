@@ -1,0 +1,25 @@
+{
+  "schema_version": "project/1",
+  "name": "sword study",
+  "source_path": "D:/Videos/test_02_sword.mp4",
+  "trim_start_s": 8.0,
+  "trim_end_s": 22.0,
+  "max_people": 1,
+  "actor_rigs": [
+    "D:/Rigs/Rook_Rigged.fbx"
+  ],
+  "prop": {
+    "mode": "from_hands",
+    "grip": "auto",
+    "length_m": 0.9,
+    "actor_id": "a0"
+  },
+  "run_dir": "D:/Sablewren/runs/sword-study",
+  "clips": [
+    {
+      "name": "slash_01",
+      "start_s": 1.2,
+      "end_s": 2.85
+    }
+  ]
+}

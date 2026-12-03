@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF></PropertyGroup>
+<PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
+  <Version>1.0.0</Version><Product>Sablewren Animation Studio</Product><AssemblyTitle>Sablewren Animation Studio</AssemblyTitle>
+  <ApplicationIcon>Assets\sablewren.ico</ApplicationIcon></PropertyGroup>
+<ItemGroup><Resource Include="Assets\sablewren.ico" /><Resource Include="Assets\sablewren.png" /></ItemGroup>
 <ItemGroup><PackageReference Include="HelixToolkit.Wpf" Version="3.1.2" /><PackageReference Include="SharpGLTF.Runtime" Version="1.0.7" /><ProjectReference Include="../Sablewren.Core/Sablewren.Core.csproj" /><PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" /></ItemGroup>
 </Project>

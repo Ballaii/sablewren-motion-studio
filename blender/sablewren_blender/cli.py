@@ -7,6 +7,9 @@
 
 Writes <out>/animation.fbx (armature only), <out>/character.fbx (armature + skinned
 meshes), <out>/animation.bvh when the BVH exporter is available, and <out>/bake_report.json.
+With --scene <scene.json> --clips <clips.json>, it re-bakes the scene and writes only
+<out>/clips/<name>/<actor_id>.fbx and <prop_id>.fbx for each clip, plus
+<out>/clips/clips_report.json.
 Any failure raises, so Blender exits with code 1.
 """
 
@@ -28,6 +31,7 @@ def parse_args(argv):
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     p = argparse.ArgumentParser(prog="sablewren_blender")
     p.add_argument("--scene", help="scene/1.0 JSON: multi-actor + props + preview.glb")
+    p.add_argument("--clips", help="clips.json (docs/v1.md): export only these sub-ranges")
     p.add_argument("--motion", help="single motion/1.x file (milestone-1 form)")
     p.add_argument("--rig", help="rigged humanoid FBX (with --motion)")
     p.add_argument("--out", required=True)
@@ -55,6 +59,14 @@ def main():
     args = parse_args(sys.argv)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.scene and args.clips:
+        clips = scene.load_clips(args.clips)
+        report = scene.run_scene(args.scene, out, fps=args.fps, clips=clips)
+        print("SABLEWREN_CLIPS_OK", json.dumps({"clips": [
+            {"name": c["name"], "files": c["files"]} for c in report["clips"]]}))
+        return
+    if args.clips:
+        raise SystemExit("--clips needs --scene")
     if args.scene:
         report = scene.run_scene(args.scene, out, fps=args.fps)
         if args.save_blend:
