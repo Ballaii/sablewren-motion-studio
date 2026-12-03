@@ -8,36 +8,86 @@ FBX for Unity Humanoid.
 > Monocular capture has depth, twist, occlusion and root-drift ambiguity; root travel is
 > labelled *approximate* everywhere it appears.
 
-## Pipeline
+<p align="center">
+  <img src="docs/media/single_actor.gif" width="32%" alt="Solved skeleton from a single-person clip" />
+  <img src="docs/media/sword_prop.gif" width="32%" alt="Sword swing with the prop solved from the hands" />
+  <img src="docs/media/two_actors.gif" width="32%" alt="Two people tracked in one video" />
+</p>
+<p align="center"><sub>Solved skeletons only (no video frames, no characters). Joint colour = solver status:
+white observed, amber inferred, orange held, red missing. Magenta = prop solved from the hands.</sub></p>
 
+## What it does
+
+- **One or two actors per video.** People are tracked with stable identities (numbered
+  left to right) and solved into one shared world, ready for paired animations.
+- **Props from the hands.** A sword or stick held in one or both hands is exported as its
+  own animated object that stays in the rig's grip.
+- **Your own characters.** Retarget onto the bundled mannequin or any Mixamo-style FBX
+  (for example a Meshy character rigged in Mixamo); one rig per actor.
+- **Preview before Unity.** The desktop app plays the solved skeletons and the
+  Blender-baked characters (CPU-skinned `preview.glb`) side by side with the source video.
+
+## Workflow
+
+```mermaid
+flowchart LR
+    V[/"video.mp4"/] --> D["decode<br/>(PTS kept)"]
+    D --> P["MediaPipe Pose<br/>up to 2 people"]
+    P --> I["identity tracking<br/>a0 · a1"]
+    I --> R[("raw_landmarks.json<br/>immutable")]
+    R --> S["canonical solve<br/>fixed bone lengths"]
+    S --> F["filter"]
+    F --> M[("motion.json per actor<br/>+ props[]")]
+    M --> SC[("scene.json")]
+    SC --> B["Blender 5.x headless<br/>retarget + bake"]
+    RIG[/"rig FBX per actor<br/>mannequin or custom"/] --> B
+    B --> X["animation.fbx · character.fbx<br/>prop.fbx · preview.glb"]
+    X --> U["Unity 6.3 Humanoid"]
+    X --> APP["desktop preview"]
 ```
-video ─► decode (PTS kept) ─► MediaPipe Pose ─► raw_landmarks.json   (immutable)
-                                     │
-                                     ▼
-          canonical solve (fixed bone lengths, local quaternions, approx. root travel)
-                                     │
-                                     ▼
-                     filter ─► motion.json  (contracts/motion.schema.json)
-                                     │
-                     Blender 5.x headless (GPL adapter, blender/)
-                                     ▼
-            animation.fbx · character.fbx · animation.bvh ─► Unity 6.3 Humanoid
+
+### In the desktop app
+
+```mermaid
+flowchart TD
+    A["Pick a video"] --> B["Choose people (1 or 2)<br/>and a rig per actor"]
+    B --> C{"Holding a prop?"}
+    C -- yes --> D["Prop: from hands<br/>grip + length"]
+    C -- no --> E["Run"]
+    D --> E
+    E --> F["Worker streams progress<br/>(NDJSON, cancellable)"]
+    F --> G["Preview: skeleton · model · both<br/>synced with the source video"]
+    G --> H["Open exports folder<br/>drop FBX into Unity"]
+```
+
+### Two actors and a prop, one world
+
+```mermaid
+flowchart LR
+    subgraph Video
+        L["person on the left"] --- Rt["person on the right"]
+    end
+    L --> A0["a0 motion.json<br/>+ prop0 (from a0's hands)"]
+    Rt --> A1["a1 motion.json"]
+    A0 & A1 --> W["shared world:<br/>offsets kept in root travel,<br/>one travel scale (a0's)"]
+    W --> G["preview.glb · one clip,<br/>both skins + prop"]
 ```
 
 ## Repository layout
 
-| Path | What | Owner |
-|------|------|-------|
-| `contracts/` | Motion, raw-landmark and worker-protocol contracts, canonical skeleton, fixtures | shared |
-| `docs/conventions.md` | Units, axes, quaternion and FK rules (normative) | shared |
-| `python/` | Decode, tracking, solve, filter, worker CLI, tests | Codex |
-| `blender/` | Rig profile, retarget/bake, FBX/BVH export (**GPL-3.0**) | Claude Code |
-| `validation/unity/` | Unity Humanoid import and playback check | Codex |
-| `apps/desktop/` | WPF desktop app (.NET 10): run jobs, 3D skeleton preview, timeline, run history | Codex + Claude Code |
-| `docs/` | Audit, ADRs, acceptance, original planning notes | Claude Code |
-| `test_assets/` | Local-only media; only `MANIFEST.md` is tracked | — |
+```
+contracts/        motion, raw-landmark, job, scene and worker-protocol contracts + fixtures
+python/           decode, tracking, identity, solve, props, filter, worker CLI, tests
+blender/          rig profile, retarget/bake, scene mode, FBX/BVH/GLB export (GPL-3.0)
+apps/desktop/     WPF app (.NET 10): run jobs, 3D preview, timeline, run history
+validation/unity/ Unity Humanoid import and playback check
+scripts/          fixture and README GIF generators
+docs/             conventions, ADRs, acceptance, milestone specs, audit
+test_assets/      local-only media; only MANIFEST.md is tracked
+```
 
-See [AGENTS.md](AGENTS.md) for how the two coding agents share the repo.
+Units, axes and quaternion rules: [docs/conventions.md](docs/conventions.md).
+How the repo is worked on: [AGENTS.md](AGENTS.md).
 
 ## Quick start (Windows)
 
@@ -53,6 +103,18 @@ Blender adapter known-answer test (uses a Mixamo-style rig you supply):
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python blender/tests/test_bake_known_answer.py -- test_assets/models/mannequin.fbx
+```
+
+Scene mode (two actors + a prop; any two Mixamo-style rigs):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 1 --python blender/tests/test_scene_known_answer.py -- test_assets/models/mannequin.fbx test_assets/models/rook/Rook_Rigged.fbx
+```
+
+Regenerate the README GIFs from your own runs:
+
+```powershell
+uv run --no-project --with pillow --with numpy python scripts/render_skeleton_gif.py <run>/a0/motion.json <run>/a1/motion.json --out docs/media/two_actors.gif --start 2 --end 8
 ```
 
 Desktop app:

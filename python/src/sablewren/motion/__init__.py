@@ -98,6 +98,16 @@ def validate(document: dict, kind: str) -> None:
     json.dumps(document, allow_nan=False)
     schema = json.loads((CONTRACTS / f"{kind}.schema.json").read_text())
     jsonschema.Draft202012Validator(schema).validate(document)
+    if kind == "scene":
+        ids = [actor["actor_id"] for actor in document["actors"]]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate scene actor")
+        prop_ids = [prop["prop_id"] for prop in document["props"]]
+        if len(set(prop_ids)) != len(prop_ids):
+            raise ValueError("Duplicate scene prop")
+        if any(prop["actor_id"] not in ids for prop in document["props"]):
+            raise ValueError("Unknown prop actor")
+        return
     if kind == "raw_landmarks":
         times = np.array([frame["time_s"] for frame in document["frames"]])
         count = len(document["landmark_names"])
@@ -121,6 +131,19 @@ def validate(document: dict, kind: str) -> None:
                 raise ValueError("Nonunit quaternion")
             if np.any(np.sum(quats[1:] * quats[:-1], axis=-1) < -1e-12):
                 raise ValueError("Quaternion sign discontinuity")
+        props = document.get("props", [])
+        if len({prop["prop_id"] for prop in props}) != len(props):
+            raise ValueError("Duplicate motion prop")
+        for prop in props:
+            columns = prop["samples"]
+            if any(len(column) != len(times) for column in columns.values()):
+                raise ValueError("Unequal prop sample columns")
+            quaternions = np.asarray(columns["rotation_xyzw"])
+            if len(times) and (
+                np.any(np.abs(np.linalg.norm(quaternions, axis=-1) - 1) >= 1e-6)
+                or np.any(np.sum(quaternions[1:] * quaternions[:-1], axis=-1) < -1e-12)
+            ):
+                raise ValueError("Invalid prop quaternion or sign continuity")
         joints = document["skeleton"]["joints"]
         for index, joint in enumerate(joints):
             if joint["parent_index"] >= index or (index > 0 and joint["parent_index"] < 0):

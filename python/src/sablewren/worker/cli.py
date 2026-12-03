@@ -16,9 +16,12 @@ import jsonschema
 from sablewren import __version__
 from sablewren.media import Trim, Video, sha256
 from sablewren.motion import validate, write_json
+from sablewren.motion.props import prop_from_hands
+from sablewren.motion.scene import make_scene, place_actors, record_exports
 from sablewren.motion.solve import solve_clip
 from sablewren.processing import filter_motion
 from sablewren.tracking import LANDMARK_NAMES
+from sablewren.tracking.identity import assign_actors
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 DEFAULT_MODEL = REPOSITORY / "python/models/pose_landmarker_full.task"
@@ -91,6 +94,8 @@ def load_job(path: Path) -> dict:
     if not Path(job["source_path"]).is_file():
         raise ValueError("source_path does not exist")
     Trim(job.get("trim_start_s", 0), job.get("trim_end_s"))
+    if job.get("prop", {}).get("actor_id", "a0") == "a1" and job.get("max_people", 1) < 2:
+        raise ValueError("prop.actor_id a1 requires max_people=2")
     return job
 
 
@@ -103,10 +108,10 @@ def bake(job: dict, events: Events, cancelled: threading.Event) -> list[dict]:
             {"code": "BLENDER_SKIPPED", "message": "No Blender configured; bake/export skipped."},
         )
         return []
-    rig = job.get("rig_path")
-    if not rig or not Path(rig).is_file():
-        raise ValueError("Configured Blender requires an existing rig_path")
     output = Path(job["output_dir"])
+    scene = json.loads((output / "scene.json").read_text(encoding="utf-8"))
+    if any(not actor.get("rig") or not Path(actor["rig"]).is_file() for actor in scene["actors"]):
+        raise ValueError("Configured Blender requires an existing rig for every actor")
     export_dir = output / "exports"
     export_dir.mkdir(exist_ok=True)
     command = [
@@ -118,10 +123,8 @@ def bake(job: dict, events: Events, cancelled: threading.Event) -> list[dict]:
         "--python",
         str(REPOSITORY / "blender/sablewren_blender/cli.py"),
         "--",
-        "--motion",
-        str((output / "motion.json").resolve()),
-        "--rig",
-        str(Path(rig).resolve()),
+        "--scene",
+        str((output / "scene.json").resolve()),
         "--out",
         str(export_dir.resolve()),
     ]
@@ -152,13 +155,36 @@ def bake(job: dict, events: Events, cancelled: threading.Event) -> list[dict]:
                 process.wait()
     events.progress("bake", 1)
     events.progress("export", 1)
+    if job.get("max_people", 1) == 1:
+        actor_dir = export_dir / "a0"
+        if actor_dir.is_dir():
+            for path in actor_dir.iterdir():
+                if path.is_file():
+                    path.replace(export_dir / path.name)
+            if not any(actor_dir.iterdir()):
+                actor_dir.rmdir()
     files = sorted(path for path in export_dir.rglob("*") if path.is_file())
     if not files:
         raise ValueError("Blender returned success without export artifacts")
-    return [
-        {"kind": "export", "path": path.relative_to(output).as_posix(), "sha256": sha256(path)}
-        for path in files
-    ]
+    artifacts = []
+    for path in files:
+        relative = path.relative_to(output).as_posix()
+        kind = (
+            "preview_glb"
+            if path.name == "preview.glb"
+            else (
+                "prop_fbx" if path.stem.startswith("prop") and path.suffix == ".fbx" else "export"
+            )
+        )
+        artifact = {"kind": kind, "path": relative, "sha256": sha256(path)}
+        if path.parent.name in ("a0", "a1"):
+            artifact["actor_id"] = path.parent.name
+        elif kind == "prop_fbx":
+            artifact["actor_id"] = job.get("prop", {}).get("actor_id", "a0")
+        elif kind == "export" and job.get("max_people", 1) == 1:
+            artifact["actor_id"] = "a0"
+        artifacts.append(artifact)
+    return artifacts
 
 
 @dataclass
@@ -181,14 +207,22 @@ def pipeline(job: dict, runtime: Runtime) -> dict:
     video = Video(job["source_path"], trim)
     source = video.source()
     events.progress("decode", 1)
-    tracker = tracker_factory(job.get("model_path", DEFAULT_MODEL))
+    count = job.get("max_people", 1)
+    tracker = (
+        tracker_factory(job.get("model_path", DEFAULT_MODEL), max_people=count)
+        if count > 1
+        else tracker_factory(job.get("model_path", DEFAULT_MODEL))
+    )
     frames = []
     started = time.perf_counter()
     events.progress("track", 0)
     try:
         for frame in video.frames():
             checkpoint(cancelled)
-            frames.append(tracker.detect(frame))
+            if count > 1:
+                frames.append(tracker.detect_many(frame))
+            else:
+                frames.append(tracker.detect(frame))
             if len(frames) % 25 == 0:
                 end = trim.end_s or video.duration or (frame.time_s + trim.start_s + 1)
                 fraction = min(0.99, frame.time_s / max(end - trim.start_s, 0.001))
@@ -197,18 +231,16 @@ def pipeline(job: dict, runtime: Runtime) -> dict:
         tracker.close()
     tracking_seconds = time.perf_counter() - started
     checkpoint(cancelled)
-    raw = {
-        "schema_version": "raw_landmarks/1.0",
-        "source": source,
-        "tracker": tracker.metadata,
-        "landmark_names": LANDMARK_NAMES,
-        "frames": frames,
-        "dropped_frames": video.dropped,
-    }
-    validate(raw, "raw_landmarks")
+    if not frames:
+        raise ValueError("Trim contains no timestamped frames")
+    identity_stats = {"left_right_disagreement_frames": 0, "ordering_change_frames": 0}
+    if count > 1:
+        actor_frames, identity_stats = assign_actors(frames, count, lambda: checkpoint(cancelled))
+    else:
+        actor_frames = [frames]
     events.progress("track", 1)
     events.progress("solve", 0)
-    duration = frames[-1]["time_s"] + getattr(video, "last_duration_s", 0) if frames else 0
+    duration = frames[-1]["time_s"] + getattr(video, "last_duration_s", 0)
     timing = {
         "source_time_base": source["time_base"],
         "nominal_fps": video.fps,
@@ -216,39 +248,97 @@ def pipeline(job: dict, runtime: Runtime) -> dict:
         "trim_end_s": trim.end_s if trim.end_s is not None else (video.duration or duration),
         "duration_s": duration,
     }
-    motion = solve_clip(raw, timing, lambda: checkpoint(cancelled))
-    checkpoint(cancelled)
+    raws, motions = [], []
+    for index, person_frames in enumerate(actor_frames):
+        checkpoint(cancelled)
+        raw = {
+            "schema_version": "raw_landmarks/1.0",
+            "source": source,
+            "tracker": tracker.metadata,
+            "landmark_names": LANDMARK_NAMES,
+            "frames": person_frames,
+            "dropped_frames": video.dropped,
+        }
+        validate(raw, "raw_landmarks")
+        motion = solve_clip(raw, timing, lambda: checkpoint(cancelled))
+        motion["schema_version"] = "motion/1.1"
+        motion["actor"] = {"actor_id": f"a{index}", "track_id": index}
+        motion["clip_id"] += f"-a{index}"
+        raws.append(raw)
+        motions.append(motion)
+    if count > 1:
+        place_actors(raws, motions)
     events.progress("solve", 1)
     events.progress("filter", 0)
-    filter_motion(motion, checkpoint=lambda: checkpoint(cancelled))
+    for motion in motions:
+        filter_motion(motion, checkpoint=lambda: checkpoint(cancelled))
+    prop = job.get("prop", {})
+    if prop.get("mode") == "from_hands":
+        actor_index = int(prop.get("actor_id", "a0")[1:])
+        if actor_index >= len(motions):
+            raise ValueError("Prop actor does not exist")
+        motions[actor_index]["props"] = [
+            prop_from_hands(motions[actor_index], prop, lambda: checkpoint(cancelled))
+        ]
     checkpoint(cancelled)
     events.progress("filter", 1)
     events.progress("write", 0)
-    validate(motion, "motion")
     artifacts = []
-    for kind, document in (("raw_landmarks", raw), ("motion", motion)):
-        path = output / f"{kind}.json"
-        write_json(path, document)
-        artifacts.append(
-            {
-                "kind": kind,
-                "path": path.name,
-                "schema": document["schema_version"],
-                "sha256": sha256(path),
-            }
-        )
+    for index, (raw, motion) in enumerate(zip(raws, motions, strict=True)):
+        validate(motion, "motion")
+        directory = output / f"a{index}" if count > 1 else output
+        directory.mkdir(exist_ok=True)
+        for kind, document in (("raw_landmarks", raw), ("motion", motion)):
+            path = directory / f"{kind}.json"
+            write_json(path, document)
+            artifacts.append(
+                {
+                    "kind": kind,
+                    "path": path.relative_to(output).as_posix(),
+                    "schema": document["schema_version"],
+                    "sha256": sha256(path),
+                    "actor_id": f"a{index}",
+                }
+            )
+        for warning in motion.get("warnings", []):
+            events.emit("warning", {"code": warning["code"], "message": warning["message"]})
+    scene = make_scene(job, count)
+    validate(scene, "scene")
+    write_json(output / "scene.json", scene)
     events.progress("write", 1)
-    for warning in motion.get("warnings", []):
-        events.emit("warning", {"code": warning["code"], "message": warning["message"]})
     checkpoint(cancelled)
     artifacts.extend(bake(job, events, cancelled))
     checkpoint(cancelled)
+    record_exports(scene, output)
+    validate(scene, "scene")
+    write_json(output / "scene.json", scene)
+    artifacts.append(
+        {
+            "kind": "scene",
+            "path": "scene.json",
+            "schema": "scene/1.0",
+            "sha256": sha256(output / "scene.json"),
+        }
+    )
     stats = {
         "frames": len(frames),
-        "detected_frames": sum(f["detected"] for f in frames),
+        "detected_frames": sum(f["detected"] for f in actor_frames[0]),
         "tracking_decode_seconds": tracking_seconds,
         "duration_s": duration,
         "dropped_frames": len(video.dropped),
+        **identity_stats,
+        "actors": {
+            f"a{i}": {
+                "detected_frames": sum(f["detected"] for f in af),
+                "detection_rate": sum(f["detected"] for f in af) / len(frames),
+            }
+            for i, af in enumerate(actor_frames)
+        },
+        "prop_confidence_mean": {
+            m["actor"]["actor_id"]: sum(p["samples"]["confidence"]) / len(frames)
+            for m in motions
+            for p in m.get("props", [])
+        },
     }
     manifest = {
         "protocol": "worker/1",

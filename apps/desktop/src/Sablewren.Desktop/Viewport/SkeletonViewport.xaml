@@ -25,6 +25,7 @@
                                  Width="8" Length="8" MinorDistance="0.25" MajorDistance="1" Thickness="0.004"
                                  Fill="#FF2A2D33" />
             <h:LinesVisual3D x:Name="RootPath" Color="#99E0A44A" Thickness="2" />
+            <ModelVisual3D x:Name="Character" />
             <ModelVisual3D x:Name="Skeleton" />
         </h:HelixViewport3D>
 
@@ -46,6 +47,15 @@
                 <Button Style="{DynamicResource Button.View}" Content="Top" ToolTip="Top view (3)" Click="TopClick" />
                 <Button Style="{DynamicResource Button.View}" Content="Camera" ToolTip="Source camera's angle, matches the video (4)" Click="CameraClick" />
                 <Button Style="{DynamicResource Button.View}" Content="Fit" ToolTip="Frame the whole motion (F)" Click="FitClick" />
+                <StackPanel x:Name="ModePanel" Orientation="Horizontal" Visibility="Collapsed">
+                    <Rectangle Width="1" Margin="4,2" Fill="{DynamicResource Brush.PanelBorder}" />
+                    <RadioButton x:Name="ModeSkeleton" GroupName="ViewMode" Style="{DynamicResource Toggle.Text}" Content="Skeleton"
+                                 ToolTip="Solved skeleton only (M cycles)" Checked="ModeChanged" />
+                    <RadioButton x:Name="ModeModel" GroupName="ViewMode" Style="{DynamicResource Toggle.Text}" Content="Model"
+                                 ToolTip="Blender-baked characters and props (preview.glb)" Checked="ModeChanged" />
+                    <RadioButton x:Name="ModeBoth" GroupName="ViewMode" Style="{DynamicResource Toggle.Text}" Content="Both"
+                                 ToolTip="Characters with the skeleton overlaid" IsChecked="True" Checked="ModeChanged" />
+                </StackPanel>
                 <Rectangle Width="1" Margin="4,2" Fill="{DynamicResource Brush.PanelBorder}" />
                 <ToggleButton x:Name="FollowToggle" Style="{DynamicResource Toggle.Text}" Content="Follow" IsChecked="True"
                               ToolTip="Keep the camera on the hips as they travel" />
@@ -69,7 +79,10 @@
             </StackPanel>
         </StackPanel>
 
-        <TextBlock x:Name="Readout" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+        <TextBlock x:Name="ModelStatus" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"
+                   FontSize="11" Foreground="{DynamicResource Brush.Warning}" />
+
+        <TextBlock x:Name="Readout" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,12,40"
                    FontFamily="{DynamicResource Font.Mono}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
     </Grid>
 </UserControl>

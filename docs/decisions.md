@@ -19,3 +19,7 @@ Earlier entries come from the planning notes ([note 05](notes/05%20-%20Developme
 | 2026-12-03 | Desktop UI v0.1: WPF on .NET 10, MVVM (CommunityToolkit.Mvvm), dark tool theme, run + preview scope. | Owner choice; see `docs/desktop-ui.md`. |
 | 2026-12-03 | Skeleton-first viewport with HelixToolkit.Wpf 3.1.2; skinned mannequin preview later behind `IMotionPreview`. | Lowest-risk path to a useful preview. |
 | 2026-12-03 | Viewport camera presets follow the subject's measured facing; a separate "Camera" view matches the source video. | Real clips face any direction (camera-facing subjects face -Z in canonical space). |
+| 2026-12-03 | Milestone 2: up to two actors per video, numbered left to right, one shared world and one travel scale (a0's). | Paired animations need both actors in the same space; see `docs/milestone-2.md`. |
+| 2026-12-03 | Object mode = prop solved from the hands (grip + length), exported as its own animated FBX. | Works from body landmarks alone; no object detector needed for a first pass. |
+| 2026-12-03 | Model preview = Blender-baked `preview.glb` (one scene-wide clip from t = 0), CPU-skinned in the WPF viewport with SharpGLTF.Runtime. | The app shows exactly what Blender exports; no second retarget implementation in C#. |
+| 2026-12-03 | README media are skeleton-only GIFs rendered from `motion.json` (`scripts/render_skeleton_gif.py`). | Test footage and characters are private; skeletons are not. |

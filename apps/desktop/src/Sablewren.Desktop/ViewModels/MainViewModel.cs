@@ -32,7 +32,10 @@ public partial class MainViewModel : ObservableObject
         this.preview = preview; this.services = services;
         try { settings = AppSettings.Load(); }
         catch (Exception ex) when (ex is IOException or JsonException) { settings = new(); Log.Add($"Settings could not be loaded: {ex.Message}", "warning"); }
+        try { settings.ApplyRepositoryDefaults(WorkerLocator.FindRepository(settings.RepoPath)); }
+        catch (DirectoryNotFoundException ex) { Log.Add(ex.Message, "warning"); }
         Job.SourcePath = settings.LastVideo ?? ""; Job.RigPath = settings.DefaultRig ?? "";
+        Job.Actor2RigPath = Job.RigPath;
         Playback.PropertyChanged += PlaybackChanged;
         History.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(History.SelectedRun)) LoadSelectedRun(); };
         Job.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Job.IsRunning)) { RunCommand.NotifyCanExecuteChanged(); CancelCommand.NotifyCanExecuteChanged(); } };
@@ -49,6 +52,7 @@ public partial class MainViewModel : ObservableObject
     }
     [RelayCommand] private void PickVideo() { if (services.PickVideo() is { } path) Job.SourcePath = path; }
     [RelayCommand] private void PickRig() { if (services.PickRig() is { } path) Job.RigPath = path; }
+    [RelayCommand] private void PickActor2Rig() { if (services.PickRig() is { } path) Job.Actor2RigPath = path; }
     [RelayCommand] private void Settings()
     {
         try { services.EditSettings(settings); Job.RigPath = settings.DefaultRig ?? Job.RigPath; }
@@ -64,6 +68,7 @@ public partial class MainViewModel : ObservableObject
         try
         {
             if (!File.Exists(Job.SourcePath) || !File.Exists(Job.RigPath)) throw new InvalidDataException("Choose an existing source video and rig FBX.");
+            if (Job.MaxPeople == 2 && !File.Exists(Job.Actor2RigPath)) throw new InvalidDataException("Choose an existing Actor 2 rig FBX.");
             var slug = string.Concat(Path.GetFileNameWithoutExtension(Job.SourcePath).Select(c => char.IsLetterOrDigit(c) ? c : '-'));
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{slug}-{Guid.NewGuid():N}";
             outputDirectory = Path.Combine(AppSettings.RunsDirectory, id);
@@ -71,6 +76,9 @@ public partial class MainViewModel : ObservableObject
             var job = new JobDocument(id, Path.GetFullPath(Job.SourcePath), outputDirectory)
             {
                 TrimStartS = Job.TrimStart, TrimEndS = Job.TrimEnd, RigPath = Path.GetFullPath(Job.RigPath),
+                SchemaVersion = "job/1.1", MaxPeople = Job.MaxPeople,
+                ActorRigs = Job.MaxPeople == 2 ? [Path.GetFullPath(Job.RigPath), Path.GetFullPath(Job.Actor2RigPath)] : [Path.GetFullPath(Job.RigPath)],
+                Prop = new() { Mode = Job.PropMode, Grip = Job.PropGrip, LengthM = Job.PropLengthM, ActorId = Job.PropActorId },
                 BlenderPath = EmptyToNull(settings.BlenderPath), ModelPath = EmptyToNull(settings.ModelPath)
             };
             job.Validate();
@@ -127,9 +135,15 @@ public partial class MainViewModel : ObservableObject
         if (run is null) return;
         try
         {
-            var artifact = run.Manifest.Artifacts.First(a => a.Kind == "motion");
-            var clip = MotionClip.Load(RunManifest.ArtifactPath(run.ManifestPath, artifact));
-            preview.Load(clip); Playback.Duration = clip.Duration; Playback.FrameRate = clip.FrameRate;
+            var scene = RunScene.Load(run.ManifestPath);
+            var clip = scene.Actors[0].Clip;
+            preview.LoadScene(new PreviewScene(scene.Actors.Select(a => new PreviewActor(a.ActorId, a.DisplayName, a.Clip)
+            {
+                Props = (a.Clip.Document.Props ?? []).Select(p => new PreviewProp(p.PropId, p.Kind, p.LengthM,
+                    a.Clip.Document.Samples.TimeS, p.Samples.TranslationM.Select(MotionClip.Vector).ToArray(),
+                    p.Samples.RotationXyzw.Select(MotionClip.Rotation).ToArray(), p.Samples.Status)).ToArray()
+            }).ToArray(), scene.PreviewGlbPath));
+            Playback.Duration = scene.Actors.Max(a => a.Clip.Duration); Playback.FrameRate = clip.FrameRate;
             SourceOffset = clip.Document.Timing.TrimStartS;
             var jobPath = Path.Combine(run.Directory, "job.json");
             if (File.Exists(jobPath))
@@ -150,9 +164,7 @@ public partial class MainViewModel : ObservableObject
             var raw = run.Manifest.Artifacts.FirstOrDefault(a => a.Kind == "raw_landmarks");
             if (raw is not null)
             {
-                using var data = JsonDocument.Parse(File.ReadAllText(RunManifest.ArtifactPath(run.ManifestPath, raw)));
-                if (data.RootElement.TryGetProperty("frames", out var frames) && frames.GetArrayLength() > 0)
-                    SourceOffset = frames[0].GetProperty("time_s").GetDouble();
+                SourceOffset = RunSource.FirstSourceTime(RunManifest.ArtifactPath(run.ManifestPath, raw), SourceOffset);
             }
             Playback.CurrentTime = 0; SourceTime = SourceOffset; preview.ShowTime(0);
             VideoPlaybackChanged?.Invoke(this, EventArgs.Empty);

@@ -1,23 +1,106 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Ballaii/sablewren-motion-studio/contracts/job.schema.json",
-  "title": "Sablewren worker job v1",
-  "description": "Worker job/1.0. Paths resolve against the worker working directory. File existence and trim_end_s > trim_start_s are checked at runtime.",
+  "title": "Sablewren worker job v1.1",
+  "description": "Additive job/1.1; accepts legacy job/1.0. Paths resolve against worker cwd.",
   "type": "object",
-  "required": ["schema_version", "job_id", "source_path", "output_dir"],
+  "required": [
+    "schema_version",
+    "job_id",
+    "source_path",
+    "output_dir"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": "job/1.0"},
-    "job_id": {"$ref": "#/$defs/nonempty"},
-    "source_path": {"$ref": "#/$defs/nonempty"},
-    "output_dir": {"$ref": "#/$defs/nonempty"},
-    "trim_start_s": {"type": "number", "minimum": 0, "default": 0},
-    "trim_end_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
-    "model_path": {"$ref": "#/$defs/nonempty"},
-    "blender_path": {"$ref": "#/$defs/nonempty"},
-    "rig_path": {"$ref": "#/$defs/nonempty"}
+    "schema_version": {
+      "enum": [
+        "job/1.0",
+        "job/1.1"
+      ]
+    },
+    "job_id": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "source_path": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "output_dir": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "trim_start_s": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    },
+    "trim_end_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "model_path": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "blender_path": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "rig_path": {
+      "$ref": "#/$defs/nonempty"
+    },
+    "max_people": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2,
+      "default": 1
+    },
+    "actor_rigs": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/nonempty"
+      }
+    },
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "from_hands"
+          ],
+          "default": "off"
+        },
+        "grip": {
+          "enum": [
+            "auto",
+            "two_hand",
+            "right_hand",
+            "left_hand"
+          ],
+          "default": "auto"
+        },
+        "length_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.9
+        },
+        "actor_id": {
+          "enum": [
+            "a0",
+            "a1"
+          ],
+          "default": "a0"
+        }
+      }
+    }
   },
   "$defs": {
-    "nonempty": {"type": "string", "minLength": 1, "pattern": "\\S"}
+    "nonempty": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
   }
 }

@@ -38,6 +38,10 @@ public partial class RunListViewModel : ObservableObject
     }
 }
 public sealed record LogEntry(string Text, string Level);
+public sealed record SettingChoice(string Value, string Label)
+{
+    public override string ToString() => Label;
+}
 public sealed class LogViewModel
 {
     public ObservableCollection<LogEntry> Entries { get; } = [];
@@ -51,6 +55,24 @@ public partial class JobViewModel : ObservableObject
 {
     [ObservableProperty] private string sourcePath = "";
     [ObservableProperty] private string rigPath = "";
+    [ObservableProperty] private string actor2RigPath = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActorChoices))]
+    [NotifyPropertyChangedFor(nameof(HasSecondActor))]
+    private int maxPeople = 1;
+    [ObservableProperty] private string propMode = "off";
+    [ObservableProperty] private string propGrip = "auto";
+    [ObservableProperty] private double propLengthM = 0.9;
+    [ObservableProperty] private string propActorId = "a0";
+    public int[] PeopleChoices { get; } = [1, 2];
+    public SettingChoice[] PropModes { get; } = [new("off", "Off"), new("from_hands", "From hands")];
+    public SettingChoice[] GripChoices { get; } = [new("auto", "Auto"), new("two_hand", "Two hands"), new("right_hand", "Right hand"), new("left_hand", "Left hand")];
+    public SettingChoice[] ActorChoices => MaxPeople == 2 ? [new("a0", "Actor 1"), new("a1", "Actor 2")] : [new("a0", "Actor 1")];
+    public bool HasSecondActor => MaxPeople == 2;
+    partial void OnMaxPeopleChanged(int value)
+    {
+        if (value == 1) PropActorId = "a0";
+    }
     [ObservableProperty] private double trimStart;
     [ObservableProperty] private double? trimEnd;
     [ObservableProperty] private bool isRunning;

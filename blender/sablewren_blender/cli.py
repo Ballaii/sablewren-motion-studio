@@ -19,7 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import bpy  # noqa: E402
 
-from sablewren_blender import export, retarget  # noqa: E402
+from sablewren_blender import export, retarget, scene  # noqa: E402
 from sablewren_blender.motion_io import load_motion  # noqa: E402
 from sablewren_blender.rig_profiles import detect_profile  # noqa: E402
 
@@ -27,8 +27,9 @@ from sablewren_blender.rig_profiles import detect_profile  # noqa: E402
 def parse_args(argv):
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     p = argparse.ArgumentParser(prog="sablewren_blender")
-    p.add_argument("--motion", required=True)
-    p.add_argument("--rig", required=True, help="rigged humanoid FBX")
+    p.add_argument("--scene", help="scene/1.0 JSON: multi-actor + props + preview.glb")
+    p.add_argument("--motion", help="single motion/1.x file (milestone-1 form)")
+    p.add_argument("--rig", help="rigged humanoid FBX (with --motion)")
     p.add_argument("--out", required=True)
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--save-blend", action="store_true")
@@ -54,6 +55,15 @@ def main():
     args = parse_args(sys.argv)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.scene:
+        report = scene.run_scene(args.scene, out, fps=args.fps)
+        if args.save_blend:
+            bpy.ops.wm.save_as_mainfile(filepath=str(out / "bake.blend"))
+        print("SABLEWREN_SCENE_OK", json.dumps({"actors": len(report["actors"]),
+                                                "props": len(report["props"])}))
+        return
+    if not (args.motion and args.rig):
+        raise SystemExit("give --scene, or --motion and --rig")
 
     motion = load_motion(args.motion)
     armature = import_rig(args.rig)

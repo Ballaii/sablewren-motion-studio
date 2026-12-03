@@ -78,7 +78,10 @@ def rig_floor_z(armature):
     return min(min((mw @ b.head_local).z, (mw @ b.tail_local).z) for b in armature.data.bones)
 
 
-def bake(motion, armature, profile, fps=30, action_name="sablewren_take"):
+def bake(motion, armature, profile, fps=30, action_name="sablewren_take", travel_scale=None):
+    """Bake motion onto armature. travel_scale overrides how canonical root displacement is
+    scaled (scene mode uses one shared value so paired actors stay aligned); the body
+    itself always keeps the rig's own proportions."""
     joints = motion["skeleton"]["joints"]
     samples = motion["samples"]
     times = samples["time_s"]
@@ -119,6 +122,7 @@ def bake(motion, armature, profile, fps=30, action_name="sablewren_take"):
         raise ValueError(f"non-positive hip height: source {source_hip_height:.4f} m, "
                          f"target {target_hip_height:.4f} m")
     scale = target_hip_height / source_hip_height
+    travel = scale if travel_scale is None else travel_scale
     inv_world = armature.matrix_world.inverted()
     root_rest_rot_inv = root_data.matrix_local.to_3x3().normalized().inverted()
     in_place = motion.get("root_motion", {}).get("mode") == "in_place"
@@ -146,7 +150,7 @@ def bake(motion, armature, profile, fps=30, action_name="sablewren_take"):
         d = Vector(_sample(times, samples["root_translation_m"], t, _lerp_vec))
         if in_place:
             d.x = d.z = 0.0
-        world = target_hip_world + CANONICAL_TO_BLENDER @ (d * scale)
+        world = target_hip_world + CANONICAL_TO_BLENDER @ (d * travel)
         arm = inv_world @ world
         root_pb = armature.pose.bones[root_bone_name]
         root_pb.location = root_rest_rot_inv @ (arm - root_data.head_local)
@@ -156,4 +160,6 @@ def bake(motion, armature, profile, fps=30, action_name="sablewren_take"):
     scene.render.fps, scene.render.fps_base = int(fps), 1.0
     scene.frame_start, scene.frame_end = 1, n_frames
     return {"frames": n_frames, "fps": fps, "mapped_joints": len(bones),
-            "hip_scale": scale, "warnings": warnings}
+            "hip_scale": scale, "travel_scale": travel,
+            "target_hip_world": list(target_hip_world), "source_root_rest": list(root_rest),
+            "warnings": warnings}

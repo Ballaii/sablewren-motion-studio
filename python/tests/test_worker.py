@@ -181,7 +181,7 @@ def test_blender_command_exit_code_and_no_manifest(tmp_path, monkeypatch):
         "1",
         "--python",
     ]
-    assert captured[7:9] == ["--", "--motion"]
+    assert captured[7:9] == ["--", "--scene"]
     assert not (Path(job["output_dir"]) / "manifest.json").exists()
 
 
@@ -214,6 +214,7 @@ def test_blender_stdin_eof_with_caller_pipe_held_open(tmp_path, monkeypatch):
     rig = tmp_path / "rig.fbx"
     rig.write_bytes(b"synthetic")
     job = {"output_dir": str(tmp_path), "rig_path": str(rig), "blender_path": "fake"}
+    cli.write_json(tmp_path / "scene.json", {"actors": [{"rig": str(rig)}]})
     real_popen = subprocess.Popen
     read_fd, write_fd = os.pipe()
     cancelled = threading.Event()

@@ -10,6 +10,11 @@ public sealed record AppSettings
     public string? BlenderPath { get; set; } = File.Exists(DefaultBlender) ? DefaultBlender : null;
     public string? ModelPath { get; set; }
     public string? DefaultRig { get; set; }
+    public void ApplyRepositoryDefaults(string repository)
+    {
+        var rig = Path.Combine(repository, "test_assets", "models", "mannequin.fbx");
+        if (string.IsNullOrWhiteSpace(DefaultRig) && File.Exists(rig)) DefaultRig = Path.GetFullPath(rig);
+    }
     public string? LastVideo { get; set; }
     public double ExportFps { get; set; } = 30;
     public const string DefaultBlender = @"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe";
